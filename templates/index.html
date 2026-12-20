@@ -1,9 +1,13 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{ site_theme or 'blueprint' }}" data-design="{{ design or 'blueprint' }}" data-skin="{{ skin or '' }}" data-free="{{ 1 if free_mode else 0 }}">
+<html lang="en" data-theme="{{ site_theme or 'blueprint' }}" data-design="{{ design or 'charcoal' }}" data-skin="{{ skin or '' }}" data-free="{{ 1 if free_mode else 0 }}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Template Engine | Discord Architecture</title>
+<!-- Fonts: Geist (falls back to the system font if it cannot load) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
 <!-- FontAwesome Icons -->
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <!-- SortableJS for Drag and Drop -->
@@ -1073,7 +1077,6 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <button class="btn-glass btn-secondary-link" onclick="openHistory()"><i class="fa-solid fa-clock-rotate-left"></i> My Designs</button>
 <button class="btn-glass btn-secondary-link" onclick="openPoints()"><i class="fa-solid fa-coins"></i> My Points</button>
 <button class="btn-glass btn-secondary-link inbox-btn" onclick="openInbox()"><i class="fa-solid fa-inbox"></i> Inbox<span class="inbox-badge" style="display:none;"></span></button>
-<button class="btn-glass btn-secondary-link" onclick="openDesignPicker()" style="grid-column:1 / -1;"><i class="fa-solid fa-palette"></i> Website Design</button>
 {% if is_owner %}<button class="btn-glass btn-secondary-link" onclick="openOwner()" style="grid-column:1 / -1;"><i class="fa-solid fa-crown"></i> Owner Panel</button>{% endif %}
 </div>
 <div class="usage-meter" id="usage-meter-landing"></div>
@@ -1087,7 +1090,7 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <p>Pick a ready layout. You can edit everything before you build it.</p>
 </div>
 <div class="editor-card" style="margin-bottom:14px;">
-<div class="label-heading">IMPORT YOUR REAL SERVER</div>
+<div class="label-heading">Import your real server</div>
 <p style="font-size:0.82rem; color:var(--text-sub); margin:0 0 10px; line-height:1.5;">Copy the layout of a server you manage (roles, categories, channels), then edit it here. The bot must be in the server, and you need <b>Administrator</b> or <b>Manage Server</b> there.</p>
 <input class="form-control" id="import-server-id" placeholder="Server ID" inputmode="numeric" maxlength="20">
 <button class="btn-glass" id="import-btn" style="margin-top:10px;" onclick="importServer()"><i class="fa-solid fa-file-import"></i> Import server</button>
@@ -1119,16 +1122,16 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <p>Earn points in the Discord server. Spend them in the shop with <code>/shop</code>.</p>
 </div>
 <div class="editor-card" style="text-align:center;">
-<div class="label-heading">YOUR BALANCE</div>
+<div class="label-heading">Your balance</div>
 <div class="points-big" id="points-balance">-</div>
 </div>
-<div class="editor-card"><div class="label-heading">COSMETICS SHOP</div>
+<div class="editor-card"><div class="label-heading">Cosmetics shop</div>
 <p style="font-size:0.78rem;color:var(--text-sub);">Spend points on website themes and name colors. Your name color shows in the Top 10 and on your public profile.</p>
 <div id="cos-msg" class="cos-msg"></div>
-<div class="label-heading" style="margin-top:8px;">WEBSITE THEMES</div><div id="cos-skins" class="cos-grid"></div>
-<div class="label-heading" style="margin-top:14px;">NAME COLORS</div><div id="cos-colors" class="cos-grid"></div></div>
-<div class="editor-card"><div class="label-heading">TOP 10</div><div id="points-board"></div></div>
-<div class="editor-card"><div class="label-heading">SHOP</div><div id="points-shop"></div>
+<div class="label-heading" style="margin-top:8px;">Website themes</div><div id="cos-skins" class="cos-grid"></div>
+<div class="label-heading" style="margin-top:14px;">Name colors</div><div id="cos-colors" class="cos-grid"></div></div>
+<div class="editor-card"><div class="label-heading">Top 10</div><div id="points-board"></div></div>
+<div class="editor-card"><div class="label-heading">Shop</div><div id="points-shop"></div>
 <p style="font-size:0.75rem; color:var(--text-sub); margin-top:10px;">To buy something, use <code>/shop</code> in the Discord server.</p></div>
 <button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> Back</button>
 </div>
@@ -1204,49 +1207,49 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 
 
 <div class="own-sec on" id="own-overview">
-<div class="editor-card"><div class="label-heading">STATUS</div><div id="own-status" class="own-stat"></div></div>
-<div class="editor-card"><div class="label-heading">MAINTENANCE MODE</div>
+<div class="editor-card"><div class="label-heading">Status</div><div id="own-status" class="own-stat"></div></div>
+<div class="editor-card"><div class="label-heading">Maintenance mode</div>
 <div class="own-row"><span id="own-maint-text">-</span></div>
 <input class="form-control" id="own-maint-msg" maxlength="300" placeholder="Message people will see (empty = default)">
 <div class="own-row"><button class="btn-glass own-small" onclick="ownMaint(true)">Turn On</button><button class="btn-glass own-small" onclick="ownMaint(false)">Turn Off</button></div>
 <p class="own-note">When it is on, everyone except the staff sees "Back soon" on the website and in the bot. You can still use this panel.</p></div>
-<div class="editor-card"><div class="label-heading">FREE MODE</div>
+<div class="editor-card"><div class="label-heading">Free mode</div>
 <div class="own-row"><span id="own-free-text">-</span><button class="btn-glass own-small" onclick="ownFree(true)">Turn On</button><button class="btn-glass own-small" onclick="ownFree(false)">Turn Off</button></div></div>
 <div class="editor-card"><div class="label-heading">FREE LIMITS (0 = no limit)</div>
 <div class="own-row"><input class="form-control" id="own-lim-ai" type="number" min="0" placeholder="AI per day"><button class="btn-glass own-small" onclick="ownLimit('ai_per_day','own-lim-ai')">Save</button></div>
 <div class="own-row"><input class="form-control" id="own-lim-bw" type="number" min="0" placeholder="Builds per week"><button class="btn-glass own-small" onclick="ownLimit('builds_per_week','own-lim-bw')">Save</button></div></div>
-<div class="editor-card"><div class="label-heading">TRIVIA EVENT</div>
+<div class="editor-card"><div class="label-heading">Trivia event</div>
 <label class="sec-chk"><input type="checkbox" id="own-tr-on"> The bot asks trivia by itself</label>
 <input class="form-control" id="own-tr-ch" placeholder="Channel ID" inputmode="numeric">
 <div class="own-row"><input class="form-control" id="own-tr-int" type="number" min="1" max="1440" placeholder="Minutes between questions"><button class="btn-glass own-small" onclick="ownTrivia(false)">Save</button></div>
 <div class="own-row"><button class="btn-glass" onclick="ownTrivia(true)">Ask a question now</button></div>
 <p class="own-note" id="own-tr-note"></p>
 <p class="own-note">People cannot start trivia with /trivia. The bot asks a question in this channel on its own. Prizes: 2, 4 or 6 points.</p></div>
-<div class="editor-card"><div class="label-heading">HEIST TIMES</div>
-<label class="label-heading" for="own-h-wait">TIME TO JOIN (SECONDS, 15-600)</label>
+<div class="editor-card"><div class="label-heading">Heist times</div>
+<label class="label-heading" for="own-h-wait">Time to join (seconds, 15-600)</label>
 <input class="form-control" id="own-h-wait" type="number" min="15" max="600" inputmode="numeric">
-<label class="label-heading" for="own-h-run" style="margin-top:8px;">WAIT BEFORE THE HEIST STARTS (SECONDS, 10-600) - SNITCH TIME</label>
+<label class="label-heading" for="own-h-run" style="margin-top:8px;">Wait before the heist starts (seconds, 10-600) - snitch time</label>
 <input class="form-control" id="own-h-run" type="number" min="10" max="600" inputmode="numeric">
-<label class="label-heading" for="own-h-cd" style="margin-top:8px;">REST TIME BETWEEN HEISTS (MINUTES, 0-1440)</label>
+<label class="label-heading" for="own-h-cd" style="margin-top:8px;">Rest time between heists (minutes, 0-1440)</label>
 <input class="form-control" id="own-h-cd" type="number" min="0" max="1440" inputmode="numeric">
 <div class="own-row"><button class="btn-glass" id="own-h-save" onclick="ownHeistSave()">Save heist times</button><button class="btn-glass btn-secondary-link" onclick="ownHeistSave(true)">Back to normal</button></div>
 <p class="own-note" id="own-h-note"></p>
 <p class="own-note">Join time: how long invited people have to press Join. Start wait: the time between everyone joining and the result, when anyone can use /snitch. Rest time: how long a person must wait before the next heist. New heists use the new times within about 10 seconds.</p></div>
-<div class="editor-card"><div class="label-heading">WEBSITE DESIGN (DEFAULT)</div>
+<div class="editor-card"><div class="label-heading">Website design (default)</div>
 <div class="own-row"><select class="form-control" id="own-design">{% for d in designs %}<option value="{{ d.key }}"{% if d.key == default_design %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select><button class="btn-glass own-small" id="own-design-save" onclick="ownDesignSave()">Save</button></div>
 <p class="own-note">The whole layout and look for everyone who has not chosen their own design. People choose their own with /settings in Discord or the Website Design button. The season theme below still changes the colors in every design.</p></div>
-<div class="editor-card"><div class="label-heading">WEBSITE THEME</div>
+<div class="editor-card"><div class="label-heading">Website theme</div>
 <div class="own-row"><select class="form-control" id="own-theme"></select><button class="btn-glass own-small" onclick="ownTheme()">Save</button></div></div>
-<div class="editor-card"><div class="label-heading">TE PREMIUM ROLES</div>
+<div class="editor-card"><div class="label-heading">TE Premium roles</div>
 <div class="own-row"><button class="btn-glass" onclick="ownJob('sync_roles',{})">Sync roles now</button></div></div>
-<div class="editor-card"><div class="label-heading">RECENT ACTIONS</div><div id="own-jobs"></div></div>
+<div class="editor-card"><div class="label-heading">Recent actions</div><div id="own-jobs"></div></div>
 </div>
 
 <div class="own-sec" id="own-panels">
-<div class="editor-card"><div class="label-heading">SERVER</div>
+<div class="editor-card"><div class="label-heading">Server</div>
 <select class="form-control" id="own-guild" onchange="ownFillGuild()"></select>
 <p class="own-note" id="own-guild-note"></p></div>
-<div class="editor-card"><div class="label-heading">POST A PANEL (EMBED WITH BUTTONS)</div>
+<div class="editor-card"><div class="label-heading">Post a panel (embed with buttons)</div>
 <select class="form-control" id="own-panel-ch"></select>
 <textarea class="form-control" id="own-panel-desc" rows="3" maxlength="2000" placeholder="Text above the buttons (empty = default text)" style="margin-top:8px;"></textarea>
 <div class="own-row">
@@ -1254,59 +1257,59 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <button class="btn-glass" onclick="ownPanel('unsync')">Roblox Un-Sync</button>
 <button class="btn-glass" onclick="ownPanel('ticket')">Ticket Buttons</button></div>
 <p class="own-note">The text box is used by the Verification and Un-Sync panels.</p></div>
-<div class="editor-card"><div class="label-heading">TICKET SETUP</div>
+<div class="editor-card"><div class="label-heading">Ticket setup</div>
 <select class="form-control" id="own-t-cat"></select>
 <select class="form-control" id="own-t-role" style="margin-top:8px;"></select>
 <select class="form-control" id="own-t-log" style="margin-top:8px;"></select>
 <select class="form-control" id="own-t-panel" style="margin-top:8px;"></select>
 <div class="own-row"><button class="btn-glass" onclick="ownTicketSetup()">Save and post panel</button></div>
 <p class="own-note">Category, staff role and transcript channel are saved. A panel is posted if you choose a panel channel.</p></div>
-<div class="editor-card"><div class="label-heading">GREETING (JOIN / LEAVE)</div>
+<div class="editor-card"><div class="label-heading">Greeting (join / leave)</div>
 <div class="own-row"><select class="form-control" id="own-g-kind"><option value="join">Join (new member)</option><option value="leave">Leave (member left)</option></select>
 <select class="form-control" id="own-g-ch"></select></div>
 <textarea class="form-control" id="own-g-msg" rows="3" maxlength="1500" placeholder="{user} {username} {server} {count} {id}. Empty = keep the old or default message."></textarea>
 <div class="own-row"><label style="flex:0 0 auto;"><input type="checkbox" id="own-g-on" checked> On</label><button class="btn-glass" onclick="ownGreeting()">Save greeting</button></div></div>
-<div class="editor-card"><div class="label-heading">MESSAGE LOG</div>
+<div class="editor-card"><div class="label-heading">Message log</div>
 <select class="form-control" id="own-ml-ch"></select>
 <div class="own-row"><label style="flex:0 0 auto;"><input type="checkbox" id="own-ml-on" checked> On</label><button class="btn-glass" onclick="ownMsgLog()">Save message log</button></div></div>
 </div>
 
 <div class="own-sec" id="own-codes">
-<div class="editor-card"><div class="label-heading">CREATE A CODE</div>
+<div class="editor-card"><div class="label-heading">Create a code</div>
 <div class="own-row"><input class="form-control" id="own-c-code" placeholder="CODE (3-32 letters, numbers, - _)" maxlength="32"><input class="form-control" id="own-c-pts" type="number" min="0" placeholder="Points"></div>
 <div class="own-row"><input class="form-control" id="own-c-days" type="number" min="0" placeholder="Premium days"><input class="form-control" id="own-c-dur" placeholder="Works for (12h, 7d, 2w)"><input class="form-control" id="own-c-max" type="number" min="1" placeholder="Max uses"></div>
 <div class="own-row"><button class="btn-glass" onclick="ownCodeCreate()">Create code</button></div></div>
-<div class="editor-card"><div class="label-heading">CODES</div><div id="own-code-list"></div></div>
+<div class="editor-card"><div class="label-heading">Codes</div><div id="own-code-list"></div></div>
 </div>
 
 <div class="own-sec" id="own-servers">
-<div class="editor-card"><div class="label-heading">SERVERS THE BOT IS IN</div>
+<div class="editor-card"><div class="label-heading">Servers the bot is in</div>
 <div id="own-server-list"></div>
 <p class="own-note">"Get invite" makes a new invite link that works for 1 hour. The bot needs the Create Invite permission in the server.</p></div>
 </div>
 
 <div class="own-sec" id="own-blocked">
-<div class="editor-card"><div class="label-heading">BLOCK A USER OR SERVER</div>
+<div class="editor-card"><div class="label-heading">Block a user or server</div>
 <div class="own-row"><select class="form-control" id="own-b-kind"><option value="user">User</option><option value="guild">Server</option></select>
 <input class="form-control" id="own-b-id" placeholder="Discord ID" inputmode="numeric"></div>
 <input class="form-control" id="own-b-reason" placeholder="Reason (only you see it)" maxlength="200">
 <div class="own-row"><button class="btn-glass" onclick="ownBlock()">Block</button></div>
 <p class="own-note">Blocked users cannot use the bot or the website. For a blocked server, the bot leaves and stays out. The main staff cannot be blocked.</p></div>
-<div class="editor-card"><div class="label-heading">BLOCKED USERS</div><div id="own-b-users"></div></div>
-<div class="editor-card"><div class="label-heading">BLOCKED SERVERS</div><div id="own-b-guilds"></div></div>
+<div class="editor-card"><div class="label-heading">Blocked users</div><div id="own-b-users"></div></div>
+<div class="editor-card"><div class="label-heading">Blocked servers</div><div id="own-b-guilds"></div></div>
 </div>
 
 <div class="own-sec" id="own-shop">
-<div class="editor-card"><div class="label-heading">DISCORD SHOP ITEMS</div>
+<div class="editor-card"><div class="label-heading">Discord shop items</div>
 <p class="own-note">Items from <code>/shop</code>. A new price works at once in Discord and on the website.</p><div id="shop-discord"></div></div>
-<div class="editor-card"><div class="label-heading">WEBSITE THEMES</div><div id="shop-skins"></div></div>
-<div class="editor-card"><div class="label-heading">NAME COLORS</div><div id="shop-colors"></div></div>
+<div class="editor-card"><div class="label-heading">Website themes</div><div id="shop-skins"></div></div>
+<div class="editor-card"><div class="label-heading">Name colors</div><div id="shop-colors"></div></div>
 </div>
 
 <div class="own-sec" id="own-rebrand">
-<div class="editor-card"><div class="label-heading">BRAND</div>
+<div class="editor-card"><div class="label-heading">Brand</div>
 <p class="own-note">Change the name once and it changes everywhere: all website pages and texts, and the bot's embeds, buttons, messages and slash command descriptions. Nothing in the code needs editing.</p>
-<label class="label-heading" for="rb-name">NAME</label>
+<label class="label-heading" for="rb-name">Name</label>
 <input class="form-control" id="rb-name" maxlength="32" autocomplete="off">
 <label class="label-heading" for="rb-short" style="margin-top:8px;">SHORT NAME (used in "Premium" and "Points")</label>
 <input class="form-control" id="rb-short" maxlength="10" autocomplete="off">
@@ -1316,38 +1319,38 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <div class="rb-preview" id="rb-preview"></div>
 <div class="own-row"><button class="btn-glass" id="rb-save" onclick="rbSave()">Save brand</button><button class="btn-glass btn-secondary-link" id="rb-reset" onclick="rbReset()">Back to the first brand</button></div>
 <p class="own-note" id="rb-note"></p></div>
-<div class="editor-card"><div class="label-heading">WHAT CHANGES</div>
+<div class="editor-card"><div class="label-heading">What changes</div>
 <p class="own-note">Website: every page, the page title and all messages. Bot: embeds, buttons, messages and slash command descriptions (saved at Discord again within about 10 seconds after you save). The bot name, the bot picture and the premium role in your server are set in Discord itself. Backup IDs and link codes keep their short code on purpose, so old ones keep working.</p></div>
 </div>
 
 <div class="own-sec" id="own-security">
-<div class="editor-card"><div class="label-heading">LOCKDOWN STATUS</div>
+<div class="editor-card"><div class="label-heading">Lockdown status</div>
 <div id="sec-status" class="own-stat"></div>
 <div class="sec-levels" id="sec-levels"></div>
 <p class="own-note">0 = normal, 1 = watch, 2 = slow down, 3 = risky features off, 4 = full lockdown (everyone except you is locked out).</p></div>
-<div class="editor-card"><div class="label-heading">SETTINGS</div>
+<div class="editor-card"><div class="label-heading">Settings</div>
 <label class="sec-chk"><input type="checkbox" id="sec-enabled"> Automatic lockdown is on</label>
 <label class="sec-chk"><input type="checkbox" id="sec-dry"> Test mode (only write to the log, never lock)</label>
 <div class="own-row"><input class="form-control" id="sec-unlock" type="number" min="1" max="1440" placeholder="Auto-unlock (minutes)"><button class="btn-glass own-small" onclick="secSave()">Save</button></div>
 <div id="sec-triggers"></div>
 <p class="own-note">The owner, staff and TE Premium members are never slowed down or blocked.</p></div>
-<div class="editor-card"><div class="label-heading">TEMPORARY BLOCKS</div><div id="sec-blocks"></div></div>
-<div class="editor-card"><div class="label-heading">EVENT LOG</div><div id="sec-events"></div></div>
+<div class="editor-card"><div class="label-heading">Temporary blocks</div><div id="sec-blocks"></div></div>
+<div class="editor-card"><div class="label-heading">Event log</div><div id="sec-events"></div></div>
 </div>
 
 <div class="own-sec" id="own-users">
-<div class="editor-card"><div class="label-heading">FIND A USER</div>
+<div class="editor-card"><div class="label-heading">Find a user</div>
 <div class="own-row"><input class="form-control" id="own-u-id" placeholder="Discord user ID" inputmode="numeric"><button class="btn-glass own-small" onclick="ownLookup()">Look up</button></div>
 <div id="own-u-info" class="own-note"></div></div>
-<div class="editor-card"><div class="label-heading">POINTS</div>
+<div class="editor-card"><div class="label-heading">Points</div>
 <div class="own-row"><input class="form-control" id="own-u-pts" type="number" placeholder="Amount"><button class="btn-glass own-small" onclick="ownPoints(1)">Add</button><button class="btn-glass own-small" onclick="ownPoints(-1)">Deduct</button></div></div>
-<div class="editor-card"><div class="label-heading">TE PREMIUM</div>
+<div class="editor-card"><div class="label-heading">TE Premium</div>
 <div class="own-row"><input class="form-control" id="own-u-days" type="number" min="1" placeholder="Days"><button class="btn-glass own-small" onclick="ownPremium('grant')">Grant</button><button class="btn-glass own-small" onclick="ownPremium('extend')">Add days</button><button class="btn-glass own-small" onclick="ownPremium('reduce')">Remove days</button></div>
 <div class="own-row"><button class="btn-glass" onclick="ownPremium('grant', true)">Grant permanent</button><button class="btn-glass" onclick="ownConfirmPremiumRemove()">Revoke premium</button></div></div>
-<div class="editor-card"><div class="label-heading">STAFF</div>
+<div class="editor-card"><div class="label-heading">Staff</div>
 <div class="own-row"><button class="btn-glass" onclick="ownStaff('add')">Add staff</button><button class="btn-glass" onclick="ownStaff('remove')">Remove staff</button></div>
 <p class="own-note">Staff get TE Premium and the saved staff role.</p></div>
-<div class="editor-card"><div class="label-heading">PEOPLE WITH PREMIUM</div><div id="own-prem-list"></div></div>
+<div class="editor-card"><div class="label-heading">People with premium</div><div id="own-prem-list"></div></div>
 </div>
 
 <button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> Back</button>
@@ -1380,11 +1383,11 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <p>AI will build your Discord channel & role architecture.</p>
 </div>
 <div class="form-group">
-<label class="label-heading">PROMPT DESCRIPTION <span class="required">*</span></label>
+<label class="label-heading">Prompt description <span class="required">*</span></label>
 <textarea id="gen-prompt" class="form-control" rows="3" placeholder="e.g. Create a professional gaming server layout with VIP tiers, media channels, and staff areas..."></textarea>
 </div>
 <div class="form-group">
-<label class="label-heading">TARGET DISCORD SERVER ID <span style="opacity:.6;">(you can enter it later)</span></label>
+<label class="label-heading">Target Discord server ID <span style="opacity:.6;">(you can enter it later)</span></label>
 <input type="text" id="gen-server-id" class="form-control" placeholder="e.g. 123456789012345678" oninput="updateBotInviteLink()">
 </div>
 <div class="usage-meter" id="usage-meter-gen"></div>
@@ -1415,11 +1418,11 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <div class="editor-card" id="channel-editor-card">
 <h3 id="channel-settings-title">Channel Settings</h3>
 <div class="form-group">
-<label class="label-heading">CLEAN NAME</label>
+<label class="label-heading">Clean name</label>
 <input type="text" id="edit-chan-name" class="form-control" oninput="updateActiveChannel()">
 </div>
 <div class="form-group">
-<label class="label-heading">TYPE</label>
+<label class="label-heading">Type</label>
 <select id="edit-chan-type" class="form-control" onchange="updateActiveChannel()">
 <option value="text">Text Channel</option>
 <option value="voice">Voice Channel</option>
@@ -1429,7 +1432,7 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 </select>
 </div>
 <div class="form-group">
-<label class="label-heading">TOPIC</label>
+<label class="label-heading">Topic</label>
 <input type="text" id="edit-chan-topic" class="form-control" placeholder="Channel description..." oninput="updateActiveChannel()">
 </div>
 <div class="permissions-toggle-box">
@@ -1442,7 +1445,7 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 </div>
 {% if is_premium %}
 <div class="editor-card" id="ai-edit-card" style="margin-top:16px;">
-<label class="label-heading">EDIT WITH AI <span style="color:var(--gold, #C9962B);">TE PREMIUM</span></label>
+<label class="label-heading">Edit with AI <span style="color:var(--gold, #C9962B);">TE PREMIUM</span></label>
 <div id="ai-chat" class="ai-chat" style="display:none;"></div>
 <input type="text" id="ai-edit-input" class="form-control" maxlength="500" placeholder="Example: add a gaming category with 3 channels">
 <button id="ai-edit-btn" class="btn-glass btn-premium" style="margin-top:10px;" onclick="handleAIEdit()">
@@ -1469,20 +1472,20 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 </div>
 <div class="editor-card">
 <div class="form-group">
-<label class="label-heading">1. TARGET ROLE <span class="required">*</span></label>
+<label class="label-heading">1. Target role <span class="required">*</span></label>
 <select id="perm-role-selector" class="form-control">
 <option value="@everyone">@everyone</option>
 </select>
 </div>
 <div class="form-group">
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 6px;">
-<label class="label-heading" style="margin-bottom:0;">2. SELECT CHANNELS & CATEGORIES TO APPLY TO <span class="required">*</span></label>
+<label class="label-heading" style="margin-bottom:0;">2. Select channels & categories to apply to <span class="required">*</span></label>
 <div style="font-size:0.75rem; color: var(--accent-purple); cursor:pointer;" onclick="toggleSelectAllChannels(true)">Select All</div>
 </div>
 <div id="sync-channel-list" class="sync-channel-checkboxes"></div>
 </div>
 <div class="form-group" style="margin-top: 18px;">
-<label class="label-heading">3. CONFIGURE PERMISSIONS TO APPLY</label>
+<label class="label-heading">3. Configure permissions to apply</label>
 <div class="perm-grid-inline" id="inline-perm-grid">
 </div>
 </div>
@@ -1510,7 +1513,7 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 </div>
 {% if is_premium %}
 <div class="editor-card" id="build-mode-card" style="margin-top:16px;">
-<label class="label-heading">HOW SHOULD THE BOT BUILD IT? <span style="color:var(--gold, #C9962B);">TE PREMIUM</span></label>
+<label class="label-heading">How should the bot build it? <span style="color:var(--gold, #C9962B);">TE PREMIUM</span></label>
 <label style="display:flex;gap:10px;align-items:flex-start;padding:10px 0;cursor:pointer;">
 <input type="radio" name="build-mode" value="rebuild" checked style="margin-top:4px;">
 <span><strong>Rebuild</strong><br><small>Deletes the current channels and roles, then builds the new layout.</small></span>
@@ -1537,7 +1540,7 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <p id="final-desc-text"><span data-fm="on">Your blueprint has been sent to the bot. It will be built automatically.</span><span data-fm="off">Your blueprint has been sent to the bot. It will be built automatically once your payment (points or TE Premium) is verified.</span></p>
 </div>
 <div class="editor-card" id="build-progress-card" style="display:none; text-align:left;">
-<div class="label-heading">BUILD PROGRESS</div>
+<div class="label-heading">Build progress</div>
 <div id="build-steps"></div>
 <div class="usage-bar" style="margin-top:10px;"><span id="build-bar" style="width:0%"></span></div>
 <div id="build-detail" class="usage-row" style="margin-top:8px;"></div>
@@ -2382,6 +2385,8 @@ function navigateTo(pageId) {
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+// the menu starts on Home (navigateTo moves the highlight from then on)
+if (!document.body.dataset.page) { const homeBtn = document.querySelector('#shell-nav [data-go="page-landing"]'); if (homeBtn) homeBtn.classList.add('on'); }
 
 function stripEmoji(str) {
     return (str || '').replace(/[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '').trim();

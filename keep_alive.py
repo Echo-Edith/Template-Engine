@@ -1407,18 +1407,19 @@ def api_owner_blacklist():
 PROFILE_PAGE = """<!doctype html>
 <html lang="en" data-theme="{{ theme }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>{{ name }} - Template Engine</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
 <style>
-:root{--bg:#060f1c;--panel:#0a1a2e;--edge:#3a5f86;--text:#e6f0fa;--sub:#9db6cf;--acc:#e0691a;--gold:#c9962b;--card:#0d2239}
-[data-theme="light"]{--bg:#e8eff6;--panel:#fffaf0;--edge:#b8862a;--text:#0d2238;--sub:#35546f;--acc:#d4580f;--gold:#8a6100;--card:#fff}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace;padding:16px}
-.wrap{max-width:720px;margin:0 auto;border:2px solid var(--edge);background:var(--panel);padding:20px;box-shadow:8px 8px 0 rgba(0,0,0,.35)}
-.head{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.ava{width:72px;height:72px;border:2px solid var(--edge);background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;text-transform:uppercase}
-h1{margin:0;font-size:1.3rem;word-break:break-word}.badge{display:inline-block;margin-top:6px;padding:2px 8px;border:1px solid var(--gold);color:var(--gold);font-size:.72rem;text-transform:uppercase;letter-spacing:.06em}
-.sub{color:var(--sub);font-size:.8rem;margin-top:4px}.grid{display:grid;gap:12px;margin-top:18px}
-.card{border:1px solid var(--edge);background:var(--card);padding:12px}.card h2{margin:0 0 4px;font-size:1rem;word-break:break-word}
-.meta{color:var(--sub);font-size:.76rem}.cats{margin:8px 0;font-size:.78rem;color:var(--sub);word-break:break-word}
-a.btn{display:inline-block;margin-top:6px;padding:9px 14px;background:var(--acc);color:#fff;text-decoration:none;border:2px solid rgba(0,0,0,.35);font-weight:700;font-size:.78rem;text-transform:uppercase}
-.foot{margin-top:18px;text-align:center}.foot a{color:var(--sub);font-size:.78rem}
+:root{--bg:#1a1b1e;--panel:#222327;--edge:#36373d;--text:#f2f2f3;--sub:#a7a8ae;--acc:#6aa6ff;--gold:#d9b45a;--card:#2a2b30;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:"Geist",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5;padding:16px}
+.wrap{max-width:720px;margin:0 auto;border:1px solid var(--edge);border-radius:16px;background:var(--panel);padding:28px}
+.head{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.ava{width:72px;height:72px;border-radius:50%;background:var(--acc);color:#08111f;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;text-transform:uppercase}
+h1{margin:0;font-size:1.5rem;font-weight:600;letter-spacing:-.02em;word-break:break-word}.badge{display:inline-block;margin-top:6px;padding:2px 10px;border:1px solid var(--gold);border-radius:999px;color:var(--gold);font-size:.74rem;font-weight:600}
+.sub{color:var(--sub);font-size:.85rem;margin-top:4px}.grid{display:grid;gap:12px;margin-top:22px}
+.card{border:1px solid var(--edge);border-radius:12px;background:var(--card);padding:16px}.card h2{margin:0 0 4px;font-size:1rem;font-weight:600;word-break:break-word}
+.meta{color:var(--sub);font-size:.8rem}.cats{margin:8px 0;font-size:.82rem;color:var(--sub);word-break:break-word}
+a.btn{display:inline-block;margin-top:8px;padding:10px 16px;background:var(--acc);color:#08111f;text-decoration:none;border-radius:10px;font-weight:600;font-size:.86rem;transition:background .12s,box-shadow .12s}
+a.btn:hover{background:#8dbcff;box-shadow:0 0 0 4px rgba(106,166,255,.12)}a.btn:focus-visible,.foot a:focus-visible{outline:2px solid #8dbcff;outline-offset:2px}
+.foot{margin-top:22px;text-align:center}.foot a{color:var(--sub);font-size:.82rem}.foot a:hover{color:var(--text)}
 {{ nc_css|safe }}
 </style></head><body><div class="wrap">
 <div class="head"><div class="ava">{{ name[:1] }}</div><div><h1 class="{{ 'nc-' + name_color if name_color else '' }}">{{ name }}</h1>
@@ -1550,10 +1551,10 @@ def maintenance_gate():
 
 MAINTENANCE_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="60"><meta name="robots" content="noindex"><title>Back soon - Template Engine</title>
-<style>:root{color-scheme:dark light}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#060f1c;color:#e6f0fa;font-family:ui-monospace,Menlo,Consolas,monospace;padding:16px}
-.box{max-width:480px;border:2px solid #c9962b;background:#0a1a2e;padding:24px;box-shadow:8px 8px 0 rgba(0,0,0,.4);text-align:center}
-h1{margin:0 0 10px;color:#c9962b;font-size:1.3rem;text-transform:uppercase;letter-spacing:.08em}p{margin:0 0 8px;line-height:1.5;word-break:break-word}small{color:#9db6cf}
-@media (prefers-color-scheme: light){body{background:#e8eff6;color:#0d2238}.box{background:#fffaf0;border-color:#b8862a}h1{color:#8a6100}small{color:#35546f}}</style></head>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+<style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#1a1b1e;color:#f2f2f3;font-family:"Geist",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5;padding:16px}
+.box{max-width:480px;border:1px solid rgba(217,180,90,.42);border-radius:16px;background:#222327;padding:32px 28px}
+h1{margin:0 0 10px;color:#f2f2f3;font-size:1.5rem;font-weight:600;letter-spacing:-.02em}p{margin:0 0 8px;word-break:break-word}small{color:#a7a8ae}</style></head>
 <body><div class="box"><h1>Back soon</h1><p>{{ text }}</p><small>This page checks again every minute.</small></div></body></html>"""
 
 
