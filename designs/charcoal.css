@@ -29,27 +29,27 @@ html[data-design="charcoal"] {
 }
 /* surfaces: same strength as a shop skin and later in the page, so charcoal always wins */
 html[data-design="charcoal"]:root {
-  --bg-base: #1a1b1e;
+  --bg-base: #0b0c0e;
   --grid-minor: transparent;
   --grid-major: transparent;
-  --panel-bg: rgba(52, 54, 60, 0.46);
-  --panel-border: rgba(255, 255, 255, 0.12);
-  --glass-inner-bg: rgba(255, 255, 255, 0.06);
-  --glass-inner-border: rgba(255, 255, 255, 0.1);
-  --input-bg: rgba(10, 11, 13, 0.42);
-  --input-border: rgba(255, 255, 255, 0.13);
-  --discord-dark: rgba(52, 54, 60, 0.46);
-  --discord-sidebar: rgba(14, 15, 17, 0.5);
+  --panel-bg: rgba(22, 23, 27, 0.55);
+  --panel-border: rgba(255, 255, 255, 0.17);
+  --glass-inner-bg: rgba(255, 255, 255, 0.075);
+  --glass-inner-border: rgba(255, 255, 255, 0.13);
+  --input-bg: rgba(0, 0, 0, 0.4);
+  --input-border: rgba(255, 255, 255, 0.16);
+  --discord-dark: rgba(22, 23, 27, 0.55);
+  --discord-sidebar: rgba(8, 9, 11, 0.62);
   --discord-channel: #b4b5bb;
-  --card-bg: rgba(255, 255, 255, 0.055);
-  --card-border: rgba(255, 255, 255, 0.1);
-  --glass-blur: blur(26px) saturate(170%);
-  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(0, 0, 0, 0.35);
-  --glass-lift: 0 28px 60px -28px rgba(0, 0, 0, 0.75), 0 2px 6px rgba(0, 0, 0, 0.25);
-  --text-title: #f2f2f3;
-  --text-sub: #a7a8ae;
-  --text-muted: #8a8b92;
-  --line: rgba(255, 255, 255, 0.11);
+  --card-bg: rgba(255, 255, 255, 0.07);
+  --card-border: rgba(255, 255, 255, 0.13);
+  --glass-blur: blur(30px) saturate(180%);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.035), inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+  --glass-lift: 0 34px 80px -30px rgba(0, 0, 0, 0.95), 0 0 70px -24px rgba(165, 175, 205, 0.2);
+  --text-title: #ffffff;
+  --text-sub: #c0c1c8;
+  --text-muted: #a0a1a9;
+  --line: rgba(255, 255, 255, 0.14);
   --line-soft: rgba(255, 255, 255, 0.07);
 }
 
@@ -58,7 +58,7 @@ html[data-design="charcoal"] :is(body, div, span, p, a, button, input, select, t
 html[data-design="charcoal"] :is(code, pre, kbd, samp) { font-family: var(--mono); font-size: 0.88em; }
 html[data-design="charcoal"] code { background: var(--input-bg); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
 html[data-design="charcoal"] body { background-color: var(--bg-base); background-attachment: fixed; background-size: auto; background-repeat: no-repeat; background-position: 0 0;
-  background-image: radial-gradient(60vmax 46vmax at 14% 6%, rgba(122, 140, 176, 0.22), transparent 62%), radial-gradient(52vmax 44vmax at 92% 20%, rgba(96, 104, 128, 0.2), transparent 60%), radial-gradient(60vmax 50vmax at 60% 108%, rgba(150, 128, 110, 0.14), transparent 62%), linear-gradient(180deg, #202125 0%, #121316 100%); color: var(--text-title); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  background-image: radial-gradient(70vmax 52vmax at 12% 4%, rgba(138, 150, 186, 0.34), transparent 64%), radial-gradient(60vmax 50vmax at 96% 26%, rgba(104, 112, 140, 0.26), transparent 62%), radial-gradient(70vmax 56vmax at 50% 112%, rgba(160, 136, 118, 0.2), transparent 64%), linear-gradient(180deg, #17181c 0%, #090a0c 100%); color: var(--text-title); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 html[data-design="charcoal"] ::selection { background: var(--accent-soft); color: var(--text-title); }
 html[data-design="charcoal"] * { scrollbar-width: thin; scrollbar-color: #3f4046 transparent; }
 html[data-design="charcoal"] .season-deco { display: none !important; }
@@ -88,36 +88,39 @@ html[data-design="charcoal"] #shell-nav button.on::before { content: ""; positio
 html[data-design="charcoal"] #shell-nav .inbox-badge { margin-left: auto; }
 
 /* ---------- 4. the panel and headings ---------- */
-html[data-design="charcoal"] #panel-wrapper { background: linear-gradient(168deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 26%, transparent 46%), var(--panel-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--panel-border); border-radius: 24px; box-shadow: var(--glass-edge), var(--glass-lift); padding: 36px 40px; }
+html[data-design="charcoal"] #panel-wrapper { background: linear-gradient(158deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.05) 28%, rgba(255, 255, 255, 0.015) 62%, rgba(255, 255, 255, 0.07) 100%), var(--panel-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--panel-border); border-radius: 32px; box-shadow: var(--glass-edge), var(--glass-lift); padding: 40px 44px; }
 html[data-design="charcoal"] body.has-shell #panel-wrapper { max-width: 880px; margin: 0 auto; }
 html[data-design="charcoal"] body.has-shell #panel-wrapper.layout-mode { max-width: 1040px; }
 html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { max-width: 440px; padding: 32px 28px; }
 html[data-design="charcoal"] #panel-wrapper::before, html[data-design="charcoal"] #panel-wrapper::after { display: none; }
 html[data-design="charcoal"] .glass-panel.gold-theme { background: var(--panel-bg); border-color: var(--gold-glass-border); box-shadow: inset 0 1px 0 rgba(217, 180, 90, 0.4), var(--glass-lift); }
 
-html[data-design="charcoal"] .brand-header { text-align: left; border-bottom: 0; padding-bottom: 0; margin-bottom: 26px; }
-html[data-design="charcoal"] .brand-header h1 { font-family: var(--font); font-size: 1.9rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1.15; text-transform: none; margin-bottom: 8px; }
-html[data-design="charcoal"] .brand-header p { font-family: var(--font); font-size: 0.95rem; color: var(--text-sub); max-width: 62ch; }
+html[data-design="charcoal"] .brand-header { text-align: center; border-bottom: 0; padding-bottom: 0; margin-bottom: 26px; }
+html[data-design="charcoal"] .brand-header h1 { font-family: var(--font); font-size: 2.1rem; font-weight: 700; letter-spacing: -0.035em; line-height: 1.12; text-transform: none; margin-bottom: 10px;
+  background: linear-gradient(180deg, #ffffff 35%, #a9acba 100%); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
+html[data-design="charcoal"] .brand-header p { font-family: var(--font); font-size: 0.95rem; color: var(--text-sub); max-width: 62ch; margin-left: auto; margin-right: auto; }
 html[data-design="charcoal"] .gold-theme .brand-header h1 { color: var(--text-title); }
 html[data-design="charcoal"] .label-heading { font-family: var(--font); font-size: 0.8rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-sub); margin-bottom: 8px; }
 html[data-design="charcoal"] .editor-card h3 { font-family: var(--font); font-size: 1rem; font-weight: 600; text-transform: none; margin-bottom: 12px; }
 html[data-design="charcoal"] .points-big { font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 
 /* ---------- 5. buttons: filled = main action, outlined = everything else ---------- */
-html[data-design="charcoal"] .btn-glass { font-family: var(--font); font-size: 0.92rem; font-weight: 600; letter-spacing: 0; text-transform: none; min-height: 44px;
-  background: linear-gradient(180deg, var(--accent-violet) 0%, var(--accent-purple) 100%); color: var(--on-accent); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 14px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(0, 0, 0, 0.18), 0 6px 16px -6px var(--accent-purple-glow);
+html[data-design="charcoal"] .btn-glass { font-family: var(--font); font-size: 0.92rem; font-weight: 600; letter-spacing: 0; text-transform: none; min-height: 46px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.07) 49%, rgba(255, 255, 255, 0) 50%), linear-gradient(180deg, #484b54 0%, #24262b 100%);
+  color: #ffffff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -12px 20px -12px rgba(0, 0, 0, 0.55), 0 12px 26px -10px rgba(0, 0, 0, 0.85), 0 0 24px -8px rgba(170, 180, 212, 0.3);
   transition: filter 0.12s, border-color 0.12s, box-shadow 0.12s, transform 0.08s; }
-html[data-design="charcoal"] .btn-glass:hover:not(:disabled) { filter: brightness(1.1); transform: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -1px 0 rgba(0, 0, 0, 0.18), 0 8px 22px -6px var(--accent-purple-glow), 0 0 0 4px var(--accent-soft-2); }
-html[data-design="charcoal"] .btn-glass:active:not(:disabled) { filter: brightness(0.94); transform: scale(0.98); box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25), 0 0 0 2px var(--accent-soft); }
-html[data-design="charcoal"] .btn-glass:disabled { background: var(--card-bg); color: var(--text-muted); border-color: var(--line); box-shadow: var(--glass-edge); opacity: 1; filter: none; }
-html[data-design="charcoal"] .btn-glass.btn-premium { background: linear-gradient(180deg, #ecd288, var(--accent-gold)); color: #1c1503; border-color: rgba(255, 255, 255, 0.3); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 6px 16px -6px var(--accent-gold-glow); }
-html[data-design="charcoal"] .btn-glass.btn-premium:hover:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 8px 22px -6px var(--accent-gold-glow), 0 0 0 4px rgba(217, 180, 90, 0.16); }
-html[data-design="charcoal"] .btn-discord { border: 1px solid rgba(255, 255, 255, 0.25) !important; border-radius: 14px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+html[data-design="charcoal"] .btn-glass:hover:not(:disabled) { filter: brightness(1.16); transform: none; border-color: var(--accent-violet); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -12px 20px -12px rgba(0, 0, 0, 0.5), 0 12px 28px -10px rgba(0, 0, 0, 0.85), 0 0 0 4px var(--accent-soft-2), 0 0 30px -4px var(--accent-purple-glow); }
+html[data-design="charcoal"] .btn-glass:active:not(:disabled) { filter: brightness(0.92); transform: scale(0.98); border-color: var(--accent-purple); box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.45), 0 0 0 2px var(--accent-soft), 0 0 20px -4px var(--accent-purple-glow); }
+html[data-design="charcoal"] .btn-glass:disabled { background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03)); color: var(--text-muted); text-shadow: none; border-color: var(--line); box-shadow: var(--glass-edge); opacity: 1; filter: none; }
+html[data-design="charcoal"] .btn-glass.btn-premium { background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.1) 49%, rgba(255, 255, 255, 0) 50%), linear-gradient(180deg, #e7c978 0%, #bd9439 100%); color: #1c1503; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35); border-color: rgba(255, 255, 255, 0.4); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -10px 18px -10px rgba(120, 84, 10, 0.5), 0 12px 26px -10px rgba(0, 0, 0, 0.8), 0 0 26px -6px var(--accent-gold-glow); }
+html[data-design="charcoal"] .btn-glass.btn-premium:hover:not(:disabled) { border-color: #fff3c9; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -10px 18px -10px rgba(120, 84, 10, 0.5), 0 12px 28px -10px rgba(0, 0, 0, 0.8), 0 0 0 4px rgba(217, 180, 90, 0.2), 0 0 32px -4px var(--accent-gold-glow); }
+html[data-design="charcoal"] .btn-discord { border: 1px solid rgba(255, 255, 255, 0.28) !important; border-radius: 18px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+html[data-design="charcoal"] .btn-discord { background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0.07) 49%, rgba(255, 255, 255, 0) 50%) !important; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -12px 20px -12px rgba(0, 0, 0, 0.4), 0 12px 26px -10px rgba(0, 0, 0, 0.8), 0 0 26px -8px rgba(88, 101, 242, 0.55); }
 html[data-design="charcoal"] .btn-discord:hover:not(:disabled) { background: #6b77f7 !important; }
 
-html[data-design="charcoal"] .btn-secondary, html[data-design="charcoal"] .btn-secondary-link { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)) !important; color: var(--text-title) !important; border: 1px solid var(--panel-border) !important; box-shadow: var(--glass-edge) !important; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+html[data-design="charcoal"] .btn-secondary, html[data-design="charcoal"] .btn-secondary-link { background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04)) !important; color: var(--text-title) !important; border: 1px solid var(--panel-border) !important; box-shadow: var(--glass-edge) !important; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 html[data-design="charcoal"] .btn-secondary:hover:not(:disabled), html[data-design="charcoal"] .btn-secondary-link:hover:not(:disabled) { background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), var(--accent-soft-2)) !important; border-color: var(--accent-purple) !important; color: var(--text-title) !important; box-shadow: var(--glass-edge), 0 0 0 3px var(--accent-soft-2) !important; }
 html[data-design="charcoal"] .btn-secondary:active:not(:disabled), html[data-design="charcoal"] .btn-secondary-link:active:not(:disabled) { background: var(--accent-soft-2) !important; transform: scale(0.98); }
 
@@ -131,7 +134,7 @@ html[data-design="charcoal"] .form-control option, html[data-design="charcoal"][
 html[data-design="charcoal"] .sync-item input[type="checkbox"] { accent-color: var(--accent-purple); }
 
 /* ---------- 7. cards, lists, previews ---------- */
-html[data-design="charcoal"] :is(.user-auth-card, .tpl-card, .editor-card, .hist-item, .cos-card, .role-card-item, .permissions-toggle-box, .own-stat div, .chat-msg.ai) { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 18px; box-shadow: var(--glass-edge); }
+html[data-design="charcoal"] :is(.user-auth-card, .tpl-card, .editor-card, .hist-item, .cos-card, .role-card-item, .permissions-toggle-box, .own-stat div, .chat-msg.ai) { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 22px; box-shadow: var(--glass-edge); }
 html[data-design="charcoal"] .user-auth-card { background: var(--glass-inner-bg); border-left: 2px solid var(--accent-purple); }
 html[data-design="charcoal"] .user-auth-card.gold-card { background: var(--gold-glass-bg); border-color: var(--gold-glass-border); border-left: 2px solid var(--accent-gold); box-shadow: inset 0 1px 0 rgba(217, 180, 90, 0.3); }
 html[data-design="charcoal"] .user-avatar { border: 1px solid var(--line); border-radius: 50%; }
@@ -219,12 +222,12 @@ html[data-design="charcoal"] .own-stat div { text-align: left; }
   html[data-design="charcoal"] #shell-nav button.on::before { left: 24%; right: 24%; top: -6px; bottom: auto; width: auto; height: 2px; border-radius: 0 0 2px 2px; }
   html[data-design="charcoal"] #shell-nav .inbox-badge { position: absolute; top: 2px; right: 14%; margin: 0; }
   html[data-design="charcoal"] body.has-shell #panel-wrapper, html[data-design="charcoal"] body.has-shell #panel-wrapper.layout-mode { max-width: 720px; }
-  html[data-design="charcoal"] #panel-wrapper, html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { padding: 28px 24px; border-radius: 22px; }
+  html[data-design="charcoal"] #panel-wrapper, html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { padding: 30px 24px; border-radius: 28px; }
   html[data-design="charcoal"] .brand-header h1 { font-size: 1.6rem; }
 }
 @media (max-width: 520px) {
   html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding-top: 12px; padding-left: calc(10px + env(safe-area-inset-left)); padding-right: calc(10px + env(safe-area-inset-right)); }
-  html[data-design="charcoal"] #panel-wrapper, html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { padding: 22px 16px; border-radius: 20px; }
+  html[data-design="charcoal"] #panel-wrapper, html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { padding: 26px 18px; border-radius: 26px; }
   html[data-design="charcoal"] .brand-header { margin-bottom: 20px; }
   html[data-design="charcoal"] .brand-header h1 { font-size: 1.45rem; }
   html[data-design="charcoal"] .form-control, html[data-design="charcoal"] select, html[data-design="charcoal"] textarea, html[data-design="charcoal"] input { font-size: 16px; }
