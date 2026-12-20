@@ -1136,6 +1136,84 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> Back</button>
 </div>
 
+<!-- PAGE: TICKET DASHBOARD -->
+<div id="page-tickets" class="page">
+<style>
+.td-chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.td-chip { width:auto !important; padding:8px 12px !important; font-size:0.8rem !important; display:inline-flex; align-items:center; gap:8px; }
+.td-chip small { opacity:.7; font-size:0.68rem; }
+.td-msg { margin-top:12px; font-size:0.85rem; line-height:1.45; min-height:1.2em; }
+.td-msg.err { color:var(--accent-red, #f87171); }
+.td-msg.ok { color:var(--accent-green, #4ade80); }
+.td-msg a { color:inherit; text-decoration:underline; }
+.td-field { margin:14px 0; }
+.td-field > label, .td-where > label { display:block; font-size:0.78rem; color:var(--text-sub); margin-bottom:6px; }
+.td-field .form-control + .form-control, .td-where .form-control + .form-control { margin-top:8px; }
+.td-where { margin-top:10px; padding-left:12px; border-left:2px solid var(--glass-inner-border); }
+.td-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; }
+.td-chk { display:flex; align-items:center; gap:10px; font-size:0.85rem; margin:10px 0; }
+.td-chk input { width:auto; flex:none; }
+.td-hint { font-size:0.75rem; color:var(--text-sub); margin-top:4px; line-height:1.4; }
+.td-warn { font-size:0.78rem; color:var(--accent-gold, #d9b45a); margin-top:8px; }
+.td-panels div { padding:6px 0; border-bottom:1px solid var(--glass-inner-border); font-size:0.82rem; }
+</style>
+<div class="brand-header">
+<h1>Ticket dashboard</h1>
+<p>Set up tickets for a server you manage. You need the Administrator permission, or to own the server.</p>
+</div>
+
+<div class="editor-card">
+<div class="label-heading">Your server</div>
+<div class="own-row">
+<input type="text" class="form-control" id="td-gid" inputmode="numeric" maxlength="25" placeholder="Server ID, for example 123456789012345678" onkeydown="if(event.key==='Enter')tdScan()">
+<button class="btn-glass own-small" id="td-scan-btn" onclick="tdScan()"><i class="fa-solid fa-magnifying-glass"></i> Scan server</button>
+</div>
+<p class="td-hint">In Discord: right-click the server icon, then Copy Server ID. The bot must already be in the server.</p>
+<div class="td-chips" id="td-chips"></div>
+<div class="td-msg" id="td-msg" role="status"></div>
+</div>
+
+<div id="td-setup" style="display:none;">
+<div class="editor-card">
+<div class="label-heading">Where tickets go</div>
+<div id="td-pick-cat"></div>
+<div id="td-pick-role"></div>
+<div id="td-pick-log"></div>
+<div class="td-warn" id="td-botwarn" style="display:none;"></div>
+</div>
+
+<div class="editor-card">
+<div class="label-heading">Ticket rules</div>
+<div class="td-field"><label for="td-welcome">Welcome message (optional)</label>
+<textarea class="form-control" id="td-welcome" rows="3" maxlength="1000" placeholder="Hi {user}, thanks for opening ticket {ticket}. Tell us what you need."></textarea>
+<div class="td-hint">You can use {user}, {server} and {ticket}.</div></div>
+<div class="td-grid">
+<div class="td-field"><label for="td-limit">Open tickets per person</label><input type="number" class="form-control" id="td-limit" min="1" max="10" value="1"></div>
+<div class="td-field"><label for="td-auto">Close after hours without a message</label><input type="number" class="form-control" id="td-auto" min="0" max="720" value="0"><div class="td-hint">0 keeps auto-close off.</div></div>
+</div>
+<label class="td-chk"><input type="checkbox" id="td-claim" checked> Staff can claim tickets</label>
+<label class="td-chk"><input type="checkbox" id="td-uclose" checked> The person who opened a ticket can close it</label>
+</div>
+
+<div class="editor-card">
+<div class="label-heading">Ticket panel</div>
+<label class="td-chk"><input type="checkbox" id="td-panel-on" onchange="tdPanelToggle()"> Post a panel with an Open a ticket button</label>
+<div id="td-panel-box" style="display:none;">
+<div class="td-field"><label for="td-p-title">Title</label><input type="text" class="form-control" id="td-p-title" maxlength="250" value="Need help?"></div>
+<div class="td-field"><label for="td-p-desc">Text</label><textarea class="form-control" id="td-p-desc" rows="3" maxlength="2000" placeholder="Press the button below to open a private ticket. Our staff will answer you there."></textarea></div>
+<div class="td-field"><label for="td-p-btn">Button text</label><input type="text" class="form-control" id="td-p-btn" maxlength="80" value="Open a ticket"></div>
+<div id="td-pick-pnl"></div>
+</div>
+<div class="td-panels" id="td-panels"></div>
+</div>
+
+<button class="btn-glass" id="td-apply-btn" onclick="tdApply()"><i class="fa-solid fa-ticket"></i> Set up tickets</button>
+<div class="td-msg" id="td-apply-msg" role="status"></div>
+</div>
+
+<button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> Back</button>
+</div>
+
 <!-- PAGE: INBOX -->
 <div id="page-inbox" class="page">
 <div class="brand-header">
@@ -2322,45 +2400,152 @@ function closeBotNoticeModal() {
     navigateTo('page-generator');
 }
 
+// ---------------- Ticket dashboard ----------------
+const TD = {gid: '', scan: null, busy: false};
+function tdMsg(text, kind, id) {
+    const el = document.getElementById(id || 'td-msg'); if (!el) return;
+    el.className = 'td-msg' + (kind ? ' ' + kind : '');
+    if (text && text.html) el.innerHTML = text.html; else el.textContent = text || '';
+}
+async function tdJson(url, body) {
+    const opt = body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {};
+    try { const r = await fetch(url, opt); const j = await r.json().catch(() => ({})); return {ok: r.ok && j.success !== false, status: r.status, j}; }
+    catch (e) { return {ok: false, status: 0, j: {error: 'Could not reach the server. Try again.'}}; }
+}
+async function tdWait(jid) {
+    for (let i = 0; i < 45; i++) {
+        await new Promise(r => setTimeout(r, 1000));
+        const r = await tdJson('/api/ticketdash/job/' + jid);
+        if (r.j.status === 'done' || r.j.status === 'error') return r.j;
+    }
+    return {status: 'error', result: 'The bot did not answer. It may be offline. Try again in a minute.'};
+}
+async function openTickets() {
+    navigateTo('page-tickets');
+    const r = await tdJson('/api/ticketdash/servers');
+    const box = document.getElementById('td-chips');
+    if (!r.ok) { box.innerHTML = ''; tdMsg((r.j && r.j.error) || 'Could not load your servers.', 'err'); return; }
+    const list = r.j.servers || [];
+    box.innerHTML = list.map(s => '<button type="button" class="btn-glass btn-secondary-link td-chip" data-id="' + escapeHtml(s.id) + '">' + escapeHtml(s.name) +
+        (s.bot_in === false ? '<small>bot not added</small>' : '') + '</button>').join('');
+    box.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { document.getElementById('td-gid').value = b.dataset.id; tdScan(); });
+    if (!r.j.loaded) tdMsg({html: 'Your server list is not loaded yet. <a href="/login?to=tickets">Sign in with Discord again</a> to load it, or type a server ID.'});
+    else if (!list.length) tdMsg('You are not an Administrator or owner of any server. You can still type a server ID if you are one.');
+    else tdMsg('');
+}
+function tdOptions(items, selected, label) {
+    return items.map(i => '<option value="' + escapeHtml(i.id) + '"' + (i.id === selected ? ' selected' : '') + '>' + escapeHtml(label(i)) + '</option>').join('');
+}
+function tdPicker(key, title, items, selected, label, isChannel, fallbackName) {
+    const cats = TD.scan.categories;
+    const use = items.some(i => i.id === selected);
+    let h = '<div class="td-field"><label for="td-' + key + '-sel">' + title + '</label>' +
+        '<select class="form-control" id="td-' + key + '-sel" onchange="tdSync(\'' + key + '\')">' +
+        '<option value="new"' + (use ? '' : ' selected') + '>Create a new one</option>' + tdOptions(items, use ? selected : '', label) + '</select>' +
+        '<input type="text" class="form-control" id="td-' + key + '-name" maxlength="100" value="' + escapeHtml(fallbackName) + '" placeholder="Name for the new one">';
+    if (isChannel) {
+        h += '<div class="td-where" id="td-' + key + '-where"><label for="td-' + key + '-par">Put the new channel in</label>' +
+            '<select class="form-control" id="td-' + key + '-par" onchange="tdSync(\'' + key + '\')"><option value="none">No category</option><option value="new">A new category</option>' +
+            tdOptions(cats, '', c => c.name) + '</select>' +
+            '<input type="text" class="form-control" id="td-' + key + '-parname" maxlength="100" value="Ticket setup" placeholder="Name for the new category"></div>';
+    }
+    document.getElementById('td-pick-' + key).innerHTML = h + '</div>';
+    tdSync(key);
+}
+function tdSync(key) {
+    const isNew = document.getElementById('td-' + key + '-sel').value === 'new';
+    document.getElementById('td-' + key + '-name').style.display = isNew ? '' : 'none';
+    const where = document.getElementById('td-' + key + '-where');
+    if (where) {
+        where.style.display = isNew ? '' : 'none';
+        document.getElementById('td-' + key + '-parname').style.display = document.getElementById('td-' + key + '-par').value === 'new' ? '' : 'none';
+    }
+}
+function tdRead(key, isChannel) {
+    const v = document.getElementById('td-' + key + '-sel').value;
+    if (v !== 'new') return {mode: 'existing', id: v};
+    const out = {mode: 'new', name: document.getElementById('td-' + key + '-name').value.trim()};
+    if (isChannel) {
+        const p = document.getElementById('td-' + key + '-par').value;
+        out.parent = p === 'none' ? {mode: 'none'} : p === 'new'
+            ? {mode: 'new', name: document.getElementById('td-' + key + '-parname').value.trim()} : {mode: 'existing', id: p};
+    }
+    return out;
+}
+function tdPanelToggle() { document.getElementById('td-panel-box').style.display = document.getElementById('td-panel-on').checked ? '' : 'none'; }
+function tdRender() {
+    const s = TD.scan, c = s.config || {};
+    document.getElementById('td-setup').style.display = '';
+    tdPicker('cat', 'Ticket category (new ticket channels are created here)', s.categories, c.category_id, i => i.name, false, 'Tickets');
+    tdPicker('role', 'Staff role (can see and close tickets)', s.roles, c.staff_role_id, i => '@' + i.name, false, 'Ticket staff');
+    tdPicker('log', 'Transcript channel (closed tickets are saved here)', s.channels, c.log_channel_id,
+        i => '#' + i.name + (i.category_id ? ' (' + ((s.categories.find(x => x.id === i.category_id) || {}).name || '') + ')' : ''), true, 'ticket-logs');
+    tdPicker('pnl', 'Channel for the panel', s.channels, '', i => '#' + i.name, true, 'open-a-ticket');
+    document.getElementById('td-welcome').value = c.welcome || '';
+    document.getElementById('td-limit').value = c.limit || 1;
+    document.getElementById('td-auto').value = c.autoclose_hours || 0;
+    document.getElementById('td-claim').checked = c.claim !== false;
+    document.getElementById('td-uclose').checked = c.user_close !== false;
+    const warn = [];
+    if (!s.bot.manage_channels) warn.push('Give the bot the Manage Channels permission so it can create channels and open tickets.');
+    if (!s.bot.manage_roles) warn.push('Give the bot the Manage Roles permission if you want it to create the staff role.');
+    const w = document.getElementById('td-botwarn'); w.textContent = warn.join(' '); w.style.display = warn.length ? '' : 'none';
+    document.getElementById('td-panels').innerHTML = (c.panels || []).length
+        ? '<div class="label-heading" style="margin-top:14px;">Panels already posted</div>' + c.panels.map(p => '<div>' + escapeHtml(p.title || 'Need help?') + ' in #' + escapeHtml(((s.channels.find(x => x.id === p.channel_id) || {}).name) || 'deleted channel') + '</div>').join('') : '';
+}
+async function tdScan(forced) {
+    if (TD.busy) return;
+    const gid = (forced || document.getElementById('td-gid').value).replace(/\D/g, '');
+    if (!gid) { tdMsg('Paste a server ID first.', 'err'); return; }
+    TD.busy = true; TD.gid = gid;
+    document.getElementById('td-setup').style.display = 'none';
+    document.getElementById('td-scan-btn').disabled = true;
+    tdMsg('Scanning the server...');
+    try {
+        const q = await tdJson('/api/ticketdash/scan', {guild_id: gid});
+        if (!q.ok) {
+            tdMsg(q.j.relogin ? {html: escapeHtml(q.j.error) + ' <a href="/login?to=tickets">Sign in again</a>'} : (q.j.error || 'Could not scan.'), 'err'); return;
+        }
+        const job = await tdWait(q.j.id);
+        if (job.status !== 'done') {
+            const invite = DISCORD_CLIENT_ID && /not in that server/i.test(job.result || '')
+                ? ' <a target="_blank" rel="noopener" href="https://discord.com/api/oauth2/authorize?client_id=' + encodeURIComponent(DISCORD_CLIENT_ID) + '&permissions=8&scope=bot%20applications.commands&guild_id=' + gid + '">Add the bot to this server</a>' : '';
+            tdMsg({html: escapeHtml(job.result || 'The scan failed.') + invite}, 'err'); return;
+        }
+        const r = await tdJson('/api/ticketdash/scan/' + gid);
+        if (!r.ok) { tdMsg(r.j.error || 'Could not read the scan.', 'err'); return; }
+        TD.scan = r.j.scan;
+        tdMsg('Scanned ' + TD.scan.guild.name + '. Choose where tickets go below.', 'ok');
+        tdMsg('', '', 'td-apply-msg');
+        tdRender();
+    } finally { TD.busy = false; document.getElementById('td-scan-btn').disabled = false; }
+}
+async function tdApply() {
+    if (TD.busy || !TD.scan) return;
+    const body = {guild_id: TD.gid, category: tdRead('cat'), staff_role: tdRead('role'), log_channel: tdRead('log', true),
+        settings: {welcome: document.getElementById('td-welcome').value, limit: parseInt(document.getElementById('td-limit').value, 10) || 1,
+            autoclose_hours: parseInt(document.getElementById('td-auto').value, 10) || 0,
+            claim: document.getElementById('td-claim').checked, user_close: document.getElementById('td-uclose').checked},
+        panel: {post: document.getElementById('td-panel-on').checked, title: document.getElementById('td-p-title').value, description: document.getElementById('td-p-desc').value,
+            button_label: document.getElementById('td-p-btn').value, channel: tdRead('pnl', true)}};
+    const made = ['cat', 'role', 'log'].filter(k => document.getElementById('td-' + k + '-sel').value === 'new').length;
+    if (!confirm(made ? 'This creates ' + made + ' new item(s) in ' + TD.scan.guild.name + ' and saves the ticket settings. Continue?' : 'Save the ticket settings for ' + TD.scan.guild.name + '?')) return;
+    TD.busy = true;
+    const btn = document.getElementById('td-apply-btn'); btn.disabled = true;
+    tdMsg('Setting up tickets...', '', 'td-apply-msg');
+    try {
+        const q = await tdJson('/api/ticketdash/apply', body);
+        if (!q.ok) { tdMsg(q.j.relogin ? {html: escapeHtml(q.j.error) + ' <a href="/login?to=tickets">Sign in again</a>'} : (q.j.error || 'Could not save.'), 'err', 'td-apply-msg'); return; }
+        const job = await tdWait(q.j.id);
+        if (job.status === 'done') { tdMsg(job.result, 'ok', 'td-apply-msg'); TD.busy = false; await tdScan(TD.gid); tdMsg(job.result, 'ok', 'td-apply-msg'); }
+        else tdMsg(job.result || 'The setup failed.', 'err', 'td-apply-msg');
+    } finally { TD.busy = false; btn.disabled = false; }
+}
+
 const SHELL_OPEN = {'page-landing': () => navigateTo('page-landing'), 'page-templates': () => openTemplates(), 'page-history': () => openHistory(),
-    'page-points': () => openPoints(), 'page-inbox': () => openInbox(), 'page-owner': () => openOwner()};
+    'page-points': () => openPoints(), 'page-inbox': () => openInbox(), 'page-tickets': () => openTickets(), 'page-owner': () => openOwner()};
 function shellGo(pageId) { if (SHELL_OPEN[pageId]) SHELL_OPEN[pageId](); }
 
-let DP = {data: null, busy: false};
-async function openDesignPicker() {
-    const ov = document.getElementById('dp-overlay'); if (!ov) return;
-    ov.classList.add('open');
-    document.getElementById('dp-msg').textContent = '';
-    try {
-        const r = await fetch('/api/design'); DP.data = await r.json();
-    } catch (e) { document.getElementById('dp-msg').textContent = 'Could not load the designs.'; return; }
-    dpRender();
-}
-function closeDesignPicker() { const ov = document.getElementById('dp-overlay'); if (ov) ov.classList.remove('open'); }
-function dpRender() {
-    const d = DP.data; if (!d) return;
-    document.getElementById('dp-grid').innerHTML = d.designs.map(x => {
-        const on = x.key === d.current;
-        return '<button type="button" class="dp-card' + (on ? ' on' : '') + '"' + (DP.busy ? ' disabled' : '') + ' onclick="pickDesign(\'' + x.key + '\')">' +
-            '<div class="dp-prev dp-' + x.key + '"><i></i><i></i><i></i></div>' +
-            '<b><span><i class="fa-solid ' + x.icon + '"></i> ' + x.name + '</span>' + (on ? '<span class="dp-tag">In use</span>' : (x.key === d.default && !d.mine ? '<span class="dp-tag">Default</span>' : '')) + '</b>' +
-            '<small>' + x.desc + '</small></button>';
-    }).join('');
-    document.getElementById('dp-reset').style.display = d.mine ? '' : 'none';
-}
-async function pickDesign(key) {
-    if (DP.busy) return;
-    DP.busy = true; dpRender();
-    document.getElementById('dp-msg').textContent = '';
-    try {
-        const r = await fetch('/api/design', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({design: key})});
-        const j = await r.json();
-        if (j.success) { location.reload(); return; }
-        document.getElementById('dp-msg').textContent = j.error || 'Could not change the design.';
-    } catch (e) { document.getElementById('dp-msg').textContent = 'Could not reach the server.'; }
-    DP.busy = false; dpRender();
-}
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDesignPicker(); });
 
 function navigateTo(pageId) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -3411,6 +3596,7 @@ async function ownLoadPremium() {
     box.innerHTML = (j.items || []).map(p => '<div class="own-list-item"><span><b>' + escapeHtml(p.name || p.id) + '</b> ' + (p.staff ? '(staff)' : '') + '<br><small>' + p.id + ' | ends ' + escapeHtml(p.expires || 'never') + '</small></span><button class="btn-glass" data-id="' + p.id + '">Open</button></div>').join('') || '<p class="own-note">Nobody yet.</p>';
     box.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { ownLookup(b.dataset.id); window.scrollTo({top: 0, behavior: 'smooth'}); });
 }
+(function () { if (new URLSearchParams(location.search).get('page') === 'tickets') openTickets(); })();
 </script>
 {% endif %}
 </body>

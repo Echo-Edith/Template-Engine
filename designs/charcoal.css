@@ -235,7 +235,7 @@ html[data-design="charcoal"] .own-stat div { text-align: left; }
   html[data-design="charcoal"] .page-nav, html[data-design="charcoal"] .wz-nav { grid-template-columns: 1fr; }
   html[data-design="charcoal"] .modal-card { width: calc(100vw - 24px); max-width: none; max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 20px; }
 }
-@media (max-width: 420px) {
+@media (max-width: 480px) {
   html[data-design="charcoal"] #shell-nav button, html[data-design="charcoal"] #shell-nav button span { white-space: normal; line-height: 1.1; overflow: visible; text-overflow: clip; }
   html[data-design="charcoal"] #shell-nav button { font-size: 0.62rem; }
 }

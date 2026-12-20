@@ -1240,6 +1240,166 @@ def _owner_user_info(uid: str) -> dict:
     return info
 
 
+# =====================================================================
+# TICKET DASHBOARD (for server admins and owners, not only the bot owner)
+# The website never touches Discord for this. It queues a job, the bot does the work and checks AGAIN
+# that the person is an Administrator (or the owner) of that server.
+# =====================================================================
+_DASH_LOG = {}
+DASH_JOB_TYPES = ("ticket_scan", "ticket_apply")
+
+
+def _dash_uid():
+    user = session.get("user") or {}
+    return str(user["id"]) if user.get("id") else None
+
+
+def _dash_servers(uid: str) -> list:
+    """The servers where this person is Administrator or owner. Saved when they signed in with Discord."""
+    if db_settings is None:
+        return []
+    try:
+        doc = db_settings.find_one({"_id": f"webguilds:{uid}"}) or {}
+        return list(doc.get("guilds") or [])
+    except Exception as e:
+        print(f"[Ticket Dashboard Error] {e}")
+        return []
+
+
+def _dash_gid(raw) -> str:
+    gid = str(raw or "").strip()
+    return gid if gid.isdigit() and 15 <= len(gid) <= 21 else ""
+
+
+def _dash_allowed(uid: str, gid: str) -> bool:
+    return uid in OWNER_IDS or any(g.get("id") == gid for g in _dash_servers(uid))
+
+
+def _dash_guard(gid_raw):
+    """Returns (uid, gid, error_response). One place for the login, rate limit and permission checks."""
+    uid = _dash_uid()
+    if not uid:
+        return None, None, (jsonify({"success": False, "error": "Please log in with Discord first."}), 401)
+    if not _rate_ok(_DASH_LOG, uid, 30, 60):
+        return None, None, (jsonify({"success": False, "error": "Too many requests. Wait a moment."}), 429)
+    gid = _dash_gid(gid_raw)
+    if not gid:
+        return None, None, (jsonify({"success": False, "error": "That is not a server ID. Right-click the server in Discord and press Copy Server ID."}), 400)
+    if not _dash_allowed(uid, gid):
+        return None, None, (jsonify({"success": False, "error": "You need the Administrator permission, or to own that server. If you just got it, sign in again.", "relogin": True}), 403)
+    return uid, gid, None
+
+
+def _dash_queue(uid: str, jtype: str, params: dict):
+    if db_owner_jobs is None:
+        return jsonify({"success": False, "error": "No database connection."}), 503
+    if db_owner_jobs.count_documents({"by": uid, "type": {"$in": list(DASH_JOB_TYPES)}, "status": {"$in": ["pending", "running"]}}) >= 3:
+        return jsonify({"success": False, "error": "You already have jobs waiting. Wait for them to finish."}), 429
+    jid = uuid.uuid4().hex[:12]
+    db_owner_jobs.insert_one({"jid": jid, "type": jtype, "params": params, "by": uid, "status": "pending", "result": "",
+                              "created_at": datetime.now(timezone.utc).timestamp()})
+    print(f"[Ticket Dashboard] {uid} queued {jtype} ({jid})")
+    return jsonify({"success": True, "id": jid})
+
+
+@app.route("/api/ticketdash/servers")
+def api_ticketdash_servers():
+    uid = _dash_uid()
+    if not uid:
+        return jsonify({"success": False, "error": "Please log in with Discord first."}), 401
+    servers = _dash_servers(uid)
+    known = None
+    try:
+        g = (db_settings.find_one({"_id": "owner_guilds"}) or {}) if db_settings is not None else {}
+        ids = {x.get("id") for x in g.get("guilds", [])}
+        known = ids if 0 < len(ids) < 100 else None  # the bot only lists its first 100 servers
+    except Exception:
+        pass
+    out = [{"id": s["id"], "name": s.get("name", ""), "icon": s.get("icon") or "", "owner": bool(s.get("owner")),
+            "bot_in": (s["id"] in known) if known is not None else None} for s in servers]
+    return jsonify({"success": True, "servers": out, "loaded": bool(servers) or uid in OWNER_IDS})
+
+
+@app.route("/api/ticketdash/scan", methods=["POST"])
+def api_ticketdash_scan():
+    data = request.get_json(silent=True) or {}
+    uid, gid, err = _dash_guard(data.get("guild_id"))
+    if err:
+        return err
+    return _dash_queue(uid, "ticket_scan", {"guild_id": gid})
+
+
+@app.route("/api/ticketdash/scan/<gid>")
+def api_ticketdash_scan_result(gid):
+    uid, gid, err = _dash_guard(gid)
+    if err:
+        return err
+    doc = db_settings.find_one({"_id": f"ticketscan:{gid}"}) if db_settings is not None else None
+    if not doc:
+        return jsonify({"success": False, "error": "Not scanned yet."}), 404
+    doc.pop("_id", None)
+    doc.pop("by", None)
+    return jsonify({"success": True, "scan": doc})
+
+
+@app.route("/api/ticketdash/job/<jid>")
+def api_ticketdash_job(jid):
+    uid = _dash_uid()
+    if not uid:
+        return jsonify({"status": "missing"}), 401
+    job = db_owner_jobs.find_one({"jid": str(jid), "by": uid, "type": {"$in": list(DASH_JOB_TYPES)}}) if db_owner_jobs is not None else None
+    if not job:
+        return jsonify({"status": "missing"}), 404
+    return jsonify({"status": job["status"], "result": job.get("result", "")})
+
+
+def _dash_spec(v, parent: bool = False) -> dict:
+    """Keeps only the fields the bot understands, with safe types and lengths."""
+    if not isinstance(v, dict) or v.get("mode") not in ("existing", "new"):
+        return {}
+    out = {"mode": v["mode"]}
+    if v["mode"] == "existing":
+        out["id"] = str(v.get("id", ""))[:25]
+    else:
+        out["name"] = str(v.get("name", ""))[:100]
+    if parent:
+        p = v.get("parent")
+        p = p if isinstance(p, dict) and p.get("mode") in ("none", "existing", "new") else {"mode": "none"}
+        out["parent"] = {"mode": p["mode"], "id": str(p.get("id", ""))[:25], "name": str(p.get("name", ""))[:100]}
+    return out
+
+
+@app.route("/api/ticketdash/apply", methods=["POST"])
+def api_ticketdash_apply():
+    data = request.get_json(silent=True) or {}
+    uid, gid, err = _dash_guard(data.get("guild_id"))
+    if err:
+        return err
+    s = data.get("settings") if isinstance(data.get("settings"), dict) else {}
+    settings = {}
+    if isinstance(s.get("welcome"), str):
+        settings["welcome"] = s["welcome"][:1000]
+    for key, lo, hi in (("limit", 1, 10), ("autoclose_hours", 0, 720)):
+        try:
+            if key in s:
+                settings[key] = max(lo, min(hi, int(s[key])))
+        except (TypeError, ValueError):
+            pass
+    for key in ("claim", "user_close"):
+        if isinstance(s.get(key), bool):
+            settings[key] = s[key]
+    pn = data.get("panel") if isinstance(data.get("panel"), dict) else {}
+    panel = {"post": bool(pn.get("post")), "title": str(pn.get("title", ""))[:250], "description": str(pn.get("description", ""))[:2000],
+             "button_label": str(pn.get("button_label", ""))[:80], "channel": _dash_spec(pn.get("channel"), parent=True)}
+    params = {"guild_id": gid, "category": _dash_spec(data.get("category")), "staff_role": _dash_spec(data.get("staff_role")),
+              "log_channel": _dash_spec(data.get("log_channel"), parent=True), "settings": settings, "panel": panel}
+    if not (params["category"] and params["staff_role"] and params["log_channel"]):
+        return jsonify({"success": False, "error": "Choose the category, the staff role and the transcript channel first."}), 400
+    if panel["post"] and not panel["channel"]:
+        return jsonify({"success": False, "error": "Choose the channel for the panel, or turn the panel off."}), 400
+    return _dash_queue(uid, "ticket_apply", params)
+
+
 @app.route("/api/owner/overview")
 @owner_only
 def api_owner_overview():
@@ -2428,6 +2588,9 @@ def index():
 
 @app.route("/login")
 def login():
+    to = re.sub(r"[^a-z]", "", str(request.args.get("to", "")).lower())[:20]
+    if to:
+        session["after_login"] = to
     if not DISCORD_CLIENT_ID or not DISCORD_REDIRECT_URI:
         return "Discord Auth configuration missing.", 500
     scope = "identify guilds"
@@ -2478,6 +2641,16 @@ def callback():
         user_id = user_data.get("id")
         avatar_url = f"https://cdn.discordapp.com/avatars/{user_id}/{avatar_id}.png" if avatar_id else "https://cdn.discordapp.com/embed/avatars/0.png"
 
+        try:  # servers where this person is Administrator or owner (used by the ticket dashboard)
+            g_res = requests.get("https://discord.com/api/users/@me/guilds", headers={"Authorization": f"Bearer {access_token}"}, timeout=8)
+            g_list = g_res.json() if g_res.ok else None
+            if isinstance(g_list, list) and db_settings is not None:
+                admin = [{"id": str(g["id"]), "name": str(g.get("name", ""))[:100], "icon": g.get("icon") or "", "owner": bool(g.get("owner"))}
+                         for g in g_list if isinstance(g, dict) and (g.get("owner") or (int(g.get("permissions") or 0) & 0x8))]
+                db_settings.update_one({"_id": f"webguilds:{user_id}"}, {"$set": {"guilds": admin[:200], "at": datetime.now(timezone.utc).timestamp()}}, upsert=True)
+        except Exception as e:
+            print(f"[OAuth Guilds Error] {e}")
+
         session.permanent = True
         remember_web_user(user_id, user_data.get("global_name") or user_data.get("username"), user_data.get("username"), avatar_url)
         session["user"] = {
@@ -2489,7 +2662,8 @@ def callback():
     except Exception as e:
         print(f"[OAuth Callback Error] {e}")
 
-    return redirect(url_for("index"))
+    back = session.pop("after_login", "")
+    return redirect(url_for("index", page=back) if back else url_for("index"))
 
 
 @app.route("/logout")
