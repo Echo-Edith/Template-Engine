@@ -122,6 +122,21 @@ from cogs.features import (
     get_ticket_by_channel,
     close_ticket,
     create_ticket,
+    TicketCloseRequestView,
+    is_ticket_staff,
+    ticket_cfg,
+    tget,
+    iter_tickets,
+    save_ticket,
+    get_closed_ticket_by_number,
+    reopen_ticket,
+    respond_and_close,
+    can_close_ticket,
+    do_claim,
+    do_unclaim,
+    do_transfer,
+    post_panel,
+    new_panel_id,
     claim_daily,
     daily_reward_for,
     next_daily_reset_ts,
@@ -161,6 +176,9 @@ PUBLIC_COMMANDS = {
 ADMIN_COMMANDS = {
     "groupcheck", "nick", "role", "send", "mod", "channel", "cases", "giveaway", "greeting", "messagelog", "backup", "ticket",
 }
+# /ticket subcommands that ticket staff (not only Administrators) may use
+TICKET_STAFF_SUBS = {"claim", "unclaim", "transfer", "closerequest", "reopen", "rename", "add", "remove", "tag", "oncall", "stats"}
+TICKET_ANYONE_SUBS = {"close", "jumptotop"}
 PREMIUM_COMMANDS = {"analyze", "permcheck"}  # TE Premium members (and the owner)
 
 
@@ -1547,6 +1565,15 @@ class CommandsCog(commands.Cog):
             except Exception as e:
                 print(f"[Premium Check Error] {e}")
             return False
+
+        # /ticket: staff can use the everyday ticket subcommands, everything else needs Administrator
+        if root_name == "ticket" and interaction.guild is not None:
+            parts = cmd.qualified_name.split()
+            sub = parts[1] if len(parts) > 1 else ""
+            if sub in TICKET_ANYONE_SUBS:
+                return True  # the command itself checks who may close
+            if sub in TICKET_STAFF_SUBS and is_ticket_staff(interaction.user, ticket_cfg(interaction.guild.id)):
+                return True
 
         # Admin commands: server Administrator permission required
         if root_name in ADMIN_COMMANDS:
@@ -4178,24 +4205,384 @@ class CommandsCog(commands.Cog):
             embed.add_field(name="Warning", value="The database could not be reached. This only lasts until the bot restarts.", inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True, allowed_mentions=NO_PINGS)
 
-    @ticket_group.command(name="close", description="Close this ticket and save the transcript.")
-    async def ticket_close_cmd(self, interaction: discord.Interaction):
-        if get_ticket_by_channel(interaction.channel.id) is None:
+    async def _need_ticket(self, interaction: discord.Interaction) -> Optional[dict]:
+        ticket = get_ticket_by_channel(interaction.channel.id)
+        if ticket is None or ticket.get("status") != "open":
             await interaction.response.send_message(embed=embed_err("Not A Ticket", "Use this inside a ticket channel."), ephemeral=True)
+            return None
+        return ticket
+
+    # ---- closing and reopening ----
+    @ticket_group.command(name="close", description="Close this ticket and save the transcript.")
+    @app_commands.describe(reason="Optional. Shown in the transcript log.")
+    async def ticket_close_cmd(self, interaction: discord.Interaction, reason: Optional[str] = None):
+        ticket = await self._need_ticket(interaction)
+        if ticket is None:
             return
-        await interaction.response.send_message(embed=embed_info("Closing Ticket", "Saving the transcript. This channel will be deleted in a moment.", COLOR_GOLD))
-        ok = await close_ticket(self.bot, interaction.channel, interaction.user)
-        if not ok:
-            await interaction.followup.send(embed=embed_err("Could Not Close", "I could not save the transcript, so the ticket stays open. Check the log channel and my permissions."))
+        if not can_close_ticket(interaction.user, ticket, ticket_cfg(interaction.guild.id)):
+            await interaction.response.send_message(embed=embed_err("Staff Only", "Only staff can close this ticket."), ephemeral=True)
+            return
+        await respond_and_close(interaction, reason or "")
+
+    @ticket_group.command(name="closerequest", description="Ask the person to confirm that this ticket can be closed.")
+    @app_commands.describe(reason="Optional. Why you think it is done.")
+    async def ticket_closerequest_cmd(self, interaction: discord.Interaction, reason: Optional[str] = None):
+        ticket = await self._need_ticket(interaction)
+        if ticket is None:
+            return
+        embed = embed_info("Close Request", f"{interaction.user.mention} thinks this ticket is done. Press **Close ticket** to close it, or **Keep open** if you still need help.", COLOR_GOLD)
+        if reason:
+            embed.add_field(name="Reason", value=reason[:300], inline=False)
+        await interaction.response.send_message(content=f"<@{ticket['user_id']}>", embed=embed, view=TicketCloseRequestView(),
+                                                allowed_mentions=discord.AllowedMentions(users=True))
+
+    @ticket_group.command(name="reopen", description="Reopen a closed ticket in a new channel.")
+    @app_commands.describe(number="The ticket number, for example 12.")
+    async def ticket_reopen_cmd(self, interaction: discord.Interaction, number: app_commands.Range[int, 1, 999999]):
+        ticket = get_closed_ticket_by_number(interaction.guild.id, number)
+        if ticket is None:
+            await interaction.response.send_message(embed=embed_err("Not Found", f"There is no closed ticket #{number:04d} in this server."), ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        channel, note = await reopen_ticket(interaction.guild, ticket, interaction.user)
+        if channel is None:
+            await interaction.followup.send(embed=embed_err("Could Not Reopen", note), ephemeral=True)
+        else:
+            await interaction.followup.send(embed=embed_ok("Ticket Reopened", f"Ticket #{number:04d} is open again in {channel.mention}."), ephemeral=True)
+
+    # ---- claiming ----
+    @ticket_group.command(name="claim", description="Claim this ticket so everyone knows you are handling it.")
+    async def ticket_claim_cmd(self, interaction: discord.Interaction):
+        if await self._need_ticket(interaction) is None:
+            return
+        ok, text = await do_claim(interaction.channel, interaction.user)
+        await interaction.response.send_message(embed=(embed_ok("Ticket Claimed", text) if ok else embed_err("Could Not Claim", text)),
+                                                ephemeral=not ok, allowed_mentions=NO_PINGS)
+
+    @ticket_group.command(name="unclaim", description="Release this ticket so another staff member can claim it.")
+    async def ticket_unclaim_cmd(self, interaction: discord.Interaction):
+        if await self._need_ticket(interaction) is None:
+            return
+        ok, text = await do_unclaim(interaction.channel, interaction.user)
+        await interaction.response.send_message(embed=(embed_ok("Ticket Released", text) if ok else embed_err("Could Not Unclaim", text)),
+                                                ephemeral=not ok, allowed_mentions=NO_PINGS)
+
+    @ticket_group.command(name="transfer", description="Hand this ticket to another staff member.")
+    @app_commands.describe(user="The staff member who takes over.")
+    async def ticket_transfer_cmd(self, interaction: discord.Interaction, user: discord.Member):
+        if await self._need_ticket(interaction) is None:
+            return
+        ok, text = await do_transfer(interaction.channel, interaction.user, user)
+        await interaction.response.send_message(embed=(embed_ok("Ticket Transferred", text) if ok else embed_err("Could Not Transfer", text)),
+                                                ephemeral=not ok, allowed_mentions=discord.AllowedMentions(users=ok))
+
+    # ---- inside a ticket ----
+    @ticket_group.command(name="rename", description="Rename this ticket channel.")
+    @app_commands.describe(name="The new channel name.")
+    async def ticket_rename_cmd(self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 80]):
+        if await self._need_ticket(interaction) is None:
+            return
+        clean = re.sub(r"[^a-z0-9_-]+", "-", name.lower()).strip("-")[:90]
+        if not clean:
+            await interaction.response.send_message(embed=embed_err("Bad Name", "Use letters and numbers."), ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        try:
+            await asyncio.wait_for(interaction.channel.edit(name=clean, reason=f"Renamed by {interaction.user}"), timeout=8)
+        except asyncio.TimeoutError:
+            await interaction.followup.send(embed=embed_err("Rate Limited", "Discord only lets a channel be renamed twice every 10 minutes. Try again later."), ephemeral=True)
+            return
+        except Exception as e:
+            await interaction.followup.send(embed=embed_err("Could Not Rename", f"`{str(e)[:200]}`"), ephemeral=True)
+            return
+        await interaction.followup.send(embed=embed_ok("Renamed", f"This ticket is now `{clean}`."), ephemeral=True)
 
     @ticket_group.command(name="add", description="Add a person to this ticket.")
     @app_commands.describe(user="The person to add.")
     async def ticket_add_cmd(self, interaction: discord.Interaction, user: discord.Member):
-        if get_ticket_by_channel(interaction.channel.id) is None:
-            await interaction.response.send_message(embed=embed_err("Not A Ticket", "Use this inside a ticket channel."), ephemeral=True)
+        if await self._need_ticket(interaction) is None:
             return
         await interaction.channel.set_permissions(user, view_channel=True, send_messages=True, read_message_history=True, attach_files=True)
         await interaction.response.send_message(embed=embed_ok("Person Added", f"{user.mention} can now see this ticket."), allowed_mentions=discord.AllowedMentions(users=True))
+
+    @ticket_group.command(name="remove", description="Remove a person from this ticket.")
+    @app_commands.describe(user="The person to remove.")
+    async def ticket_remove_cmd(self, interaction: discord.Interaction, user: discord.Member):
+        ticket = await self._need_ticket(interaction)
+        if ticket is None:
+            return
+        if int(ticket["user_id"]) == user.id:
+            await interaction.response.send_message(embed=embed_err("Cannot Remove", "That person opened this ticket. Close it instead."), ephemeral=True)
+            return
+        await interaction.channel.set_permissions(user, overwrite=None, reason=f"Removed by {interaction.user}")
+        await interaction.response.send_message(embed=embed_ok("Person Removed", f"{user.mention} can no longer see this ticket."), allowed_mentions=NO_PINGS)
+
+    @ticket_group.command(name="jumptotop", description="Get a button that jumps to the first message of this ticket.")
+    async def ticket_jumptotop_cmd(self, interaction: discord.Interaction):
+        if await self._need_ticket(interaction) is None:
+            return
+        first = None
+        async for m in interaction.channel.history(limit=1, oldest_first=True):
+            first = m
+        if first is None:
+            await interaction.response.send_message(embed=embed_err("Empty", "This ticket has no messages yet."), ephemeral=True)
+            return
+        view = discord.ui.View()
+        view.add_item(discord.ui.Button(label="Jump to top", url=first.jump_url))
+        await interaction.response.send_message("The first message of this ticket:", view=view, ephemeral=True)
+
+    # ---- saved replies (tags) ----
+    async def _tag_names(self, interaction: discord.Interaction, current: str):
+        tags = (ticket_cfg(interaction.guild.id).get("tags") or {})
+        return [app_commands.Choice(name=n, value=n) for n in sorted(tags) if current.lower() in n.lower()][:25]
+
+    @ticket_group.command(name="tag", description="Send a saved reply in this ticket.")
+    @app_commands.describe(name="The name of the saved reply.")
+    @app_commands.autocomplete(name=_tag_names)
+    async def ticket_tag_cmd(self, interaction: discord.Interaction, name: str):
+        text = (ticket_cfg(interaction.guild.id).get("tags") or {}).get(name.lower())
+        if not text:
+            await interaction.response.send_message(embed=embed_err("No Such Tag", "Use `/ticket managetags list` to see the saved replies."), ephemeral=True)
+            return
+        await interaction.response.send_message(text, allowed_mentions=NO_PINGS)
+
+    managetags_group = app_commands.Group(name="managetags", description="Saved replies (admins).", parent=ticket_group)
+
+    @managetags_group.command(name="add", description="Create or change a saved reply.")
+    @app_commands.describe(name="A short name, for example rules.", text="The message that is sent.")
+    async def ticket_tags_add(self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 30], text: app_commands.Range[str, 1, 1800]):
+        key = re.sub(r"[^a-z0-9_-]+", "-", name.lower()).strip("-")
+        if not key:
+            await interaction.response.send_message(embed=embed_err("Bad Name", "Use letters and numbers."), ephemeral=True)
+            return
+        t = get_guild_config(interaction.guild.id).setdefault("tickets", {})
+        tags = t.setdefault("tags", {})
+        if key not in tags and len(tags) >= 50:
+            await interaction.response.send_message(embed=embed_err("Too Many", "A server can have 50 saved replies."), ephemeral=True)
+            return
+        tags[key] = text
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Saved", f"Use it with `/ticket tag {key}`."), ephemeral=True)
+
+    @managetags_group.command(name="delete", description="Delete a saved reply.")
+    @app_commands.describe(name="The name of the saved reply.")
+    @app_commands.autocomplete(name=_tag_names)
+    async def ticket_tags_delete(self, interaction: discord.Interaction, name: str):
+        tags = (get_guild_config(interaction.guild.id).get("tickets") or {}).get("tags") or {}
+        if tags.pop(name.lower(), None) is None:
+            await interaction.response.send_message(embed=embed_err("No Such Tag", "Nothing was deleted."), ephemeral=True)
+            return
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Deleted", f"`{name.lower()}` is gone."), ephemeral=True)
+
+    @managetags_group.command(name="list", description="Show the saved replies.")
+    async def ticket_tags_list(self, interaction: discord.Interaction):
+        tags = ticket_cfg(interaction.guild.id).get("tags") or {}
+        body = "\n".join(f"`{n}`: {t[:80]}" for n, t in sorted(tags.items())) or "No saved replies yet. Add one with `/ticket managetags add`."
+        await interaction.response.send_message(embed=embed_info("Saved Replies", body[:3900], COLOR_GOLD), ephemeral=True)
+
+    # ---- staff tools ----
+    @ticket_group.command(name="oncall", description="Switch your on-call status. New tickets ping on-call staff first.")
+    async def ticket_oncall_cmd(self, interaction: discord.Interaction):
+        t = get_guild_config(interaction.guild.id).setdefault("tickets", {})
+        lst = [int(x) for x in t.get("oncall") or []]
+        if interaction.user.id in lst:
+            lst.remove(interaction.user.id)
+            text = "You are off call. New tickets ping the whole staff role again if nobody is on call."
+        else:
+            lst.append(interaction.user.id)
+            text = "You are on call. New tickets ping you instead of the whole staff role."
+        t["oncall"] = lst
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("On Call", text), ephemeral=True)
+
+    @ticket_group.command(name="stats", description="Ticket numbers for the server, or for one staff member.")
+    @app_commands.describe(user="Optional. Show one person.")
+    async def ticket_stats_cmd(self, interaction: discord.Interaction, user: Optional[discord.Member] = None):
+        await interaction.response.defer(ephemeral=True)
+        rows = [t for t in await asyncio.to_thread(iter_tickets, interaction.guild.id) if t.get("status") in ("open", "closed")]
+        embed = embed_info("Ticket Stats", f"{user.mention if user else interaction.guild.name}", COLOR_GOLD)
+        if user:
+            embed.add_field(name="Opened", value=f"`{sum(1 for t in rows if int(t.get('user_id', 0)) == user.id)}`", inline=True)
+            embed.add_field(name="Claimed", value=f"`{sum(1 for t in rows if t.get('claimed_by') and int(t['claimed_by']) == user.id)}`", inline=True)
+            embed.add_field(name="Closed", value=f"`{sum(1 for t in rows if t.get('closed_by') and int(t['closed_by']) == user.id)}`", inline=True)
+        else:
+            from collections import Counter
+            embed.add_field(name="Total", value=f"`{len(rows)}`", inline=True)
+            embed.add_field(name="Open", value=f"`{sum(1 for t in rows if t['status'] == 'open')}`", inline=True)
+            embed.add_field(name="Closed", value=f"`{sum(1 for t in rows if t['status'] == 'closed')}`", inline=True)
+            for title, key in (("Top claimers", "claimed_by"), ("Top closers", "closed_by")):
+                top = Counter(int(t[key]) for t in rows if t.get(key)).most_common(5)
+                embed.add_field(name=title, value="\n".join(f"<@{u}>: `{n}`" for u, n in top) or "Nobody yet", inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True, allowed_mentions=NO_PINGS)
+
+    # ---- settings (admins) ----
+    def _tcfg(self, guild_id: int) -> dict:
+        return get_guild_config(guild_id).setdefault("tickets", {})
+
+    @ticket_group.command(name="settings", description="Show every ticket setting of this server.")
+    async def ticket_settings_cmd(self, interaction: discord.Interaction):
+        c = ticket_cfg(interaction.guild.id)
+        gid = interaction.guild.id
+        embed = embed_info("Ticket Settings", "Change these with the other `/ticket` commands or the ticket dashboard on the website.", COLOR_GOLD)
+        embed.add_field(name="Category", value=f"<#{c['category_id']}>" if c.get("category_id") else "Not set", inline=True)
+        embed.add_field(name="Staff Role", value=f"<@&{c['staff_role_id']}>" if c.get("staff_role_id") else "Not set", inline=True)
+        embed.add_field(name="Transcripts", value=f"<#{c['log_channel_id']}>" if c.get("log_channel_id") else "Not set", inline=True)
+        embed.add_field(name="Limit Per Person", value=f"`{tget(c, 'limit')}`", inline=True)
+        embed.add_field(name="Claiming", value="`On`" if tget(c, "claim") else "`Off`", inline=True)
+        embed.add_field(name="Person Can Close", value="`On`" if tget(c, "user_close") else "`Off`", inline=True)
+        hrs = int(tget(c, "autoclose_hours") or 0)
+        embed.add_field(name="Auto-Close", value=f"`{hrs}h` without a message" if hrs else "`Off`", inline=True)
+        embed.add_field(name="Blacklisted", value=f"`{len(c.get('blacklist') or [])}` people", inline=True)
+        embed.add_field(name="Saved Replies", value=f"`{len(c.get('tags') or {})}`", inline=True)
+        embed.add_field(name="Welcome Message", value=(tget(c, "welcome") or "Default")[:300], inline=False)
+        embed.add_field(name="Panels", value="\n".join(f"`{pid}` in <#{p.get('channel_id')}>" for pid, p in (c.get("panels") or {}).items()) or "None. Use `/ticket panels create`.", inline=False)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @ticket_group.command(name="welcome", description="Set the message shown at the top of every new ticket.")
+    @app_commands.describe(message="Use {user}, {server} and {ticket}. Leave empty to go back to the default.")
+    async def ticket_welcome_cmd(self, interaction: discord.Interaction, message: Optional[app_commands.Range[str, 1, 1000]] = None):
+        self._tcfg(interaction.guild.id)["welcome"] = message or ""
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Welcome Message", "Saved." if message else "Back to the default."), ephemeral=True)
+
+    @ticket_group.command(name="limit", description="How many open tickets one person can have.")
+    @app_commands.describe(amount="From 1 to 10.")
+    async def ticket_limit_cmd(self, interaction: discord.Interaction, amount: app_commands.Range[int, 1, 10]):
+        self._tcfg(interaction.guild.id)["limit"] = amount
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Ticket Limit", f"Each person can have `{amount}` open ticket(s)."), ephemeral=True)
+
+    @ticket_group.command(name="claiming", description="Turn the Claim button and claim commands on or off.")
+    async def ticket_claiming_cmd(self, interaction: discord.Interaction, enabled: bool):
+        self._tcfg(interaction.guild.id)["claim"] = enabled
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Claiming", "On." if enabled else "Off."), ephemeral=True)
+
+    @ticket_group.command(name="blacklist", description="Stop a person from opening tickets, or let them open tickets again.")
+    @app_commands.describe(user="The person.")
+    async def ticket_blacklist_cmd(self, interaction: discord.Interaction, user: discord.Member):
+        t = self._tcfg(interaction.guild.id)
+        lst = [int(x) for x in t.get("blacklist") or []]
+        if user.id in lst:
+            lst.remove(user.id)
+            text = f"{user.mention} can open tickets again."
+        else:
+            lst.append(user.id)
+            text = f"{user.mention} can no longer open tickets."
+        t["blacklist"] = lst
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Blacklist", text), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    autoclose_group = app_commands.Group(name="autoclose", description="Close quiet tickets automatically (admins).", parent=ticket_group)
+
+    @autoclose_group.command(name="configure", description="Close tickets after this many hours without a message.")
+    @app_commands.describe(hours="0 turns it off. Up to 720 (30 days).")
+    async def ticket_autoclose_cfg(self, interaction: discord.Interaction, hours: app_commands.Range[int, 0, 720]):
+        self._tcfg(interaction.guild.id)["autoclose_hours"] = hours
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Auto-Close", f"Tickets close after `{hours}` hours without a message." if hours else "Auto-close is off."), ephemeral=True)
+
+    @autoclose_group.command(name="exclude", description="Keep this ticket from being closed automatically (run again to undo).")
+    async def ticket_autoclose_exclude(self, interaction: discord.Interaction):
+        ticket = await self._need_ticket(interaction)
+        if ticket is None:
+            return
+        ticket["autoclose_exclude"] = not ticket.get("autoclose_exclude")
+        save_ticket(ticket)
+        await interaction.response.send_message(embed=embed_ok("Auto-Close", "This ticket will not be closed automatically." if ticket["autoclose_exclude"] else "This ticket can be closed automatically again."))
+
+    staff_group = app_commands.Group(name="staff", description="Who counts as ticket staff (admins).", parent=ticket_group)
+
+    @staff_group.command(name="add", description="Let a role see and handle tickets.")
+    @app_commands.describe(role="The role.", level="Support can handle tickets. Admin can also unclaim and transfer other people's tickets.")
+    @app_commands.choices(level=[app_commands.Choice(name="Support", value="support_roles"), app_commands.Choice(name="Admin", value="admin_roles")])
+    async def ticket_staff_add(self, interaction: discord.Interaction, role: discord.Role, level: app_commands.Choice[str]):
+        if role.is_default() or role.managed:
+            await interaction.response.send_message(embed=embed_err("Cannot Use This Role", "Pick a normal role."), ephemeral=True)
+            return
+        t = self._tcfg(interaction.guild.id)
+        for key in ("support_roles", "admin_roles"):
+            t[key] = [int(x) for x in t.get(key) or [] if int(x) != role.id]
+        t[level.value].append(role.id)
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Staff Role Added", f"{role.mention} is now `{level.name}`. New tickets show it; open tickets keep their old access."), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    @staff_group.command(name="remove", description="Take a role out of the ticket staff.")
+    async def ticket_staff_remove(self, interaction: discord.Interaction, role: discord.Role):
+        t = self._tcfg(interaction.guild.id)
+        found = False
+        for key in ("support_roles", "admin_roles"):
+            before = [int(x) for x in t.get(key) or []]
+            t[key] = [x for x in before if x != role.id]
+            found = found or len(before) != len(t[key])
+        save_guild_config(interaction.guild.id)
+        text = f"{role.mention} is no longer extra ticket staff." if found else f"{role.mention} was not in the list. (The main staff role changes with `/ticket setup`.)"
+        await interaction.response.send_message(embed=embed_ok("Staff Roles", text), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    @staff_group.command(name="view", description="Show the ticket staff roles.")
+    async def ticket_staff_view(self, interaction: discord.Interaction):
+        c = ticket_cfg(interaction.guild.id)
+        fmt = lambda ids: " ".join(f"<@&{i}>" for i in ids) or "None"
+        embed = embed_info("Ticket Staff", "", COLOR_GOLD)
+        embed.add_field(name="Main Staff Role", value=f"<@&{c['staff_role_id']}>" if c.get("staff_role_id") else "Not set", inline=False)
+        embed.add_field(name="Support", value=fmt(_id for _id in (int(x) for x in c.get("support_roles") or [])), inline=False)
+        embed.add_field(name="Admin", value=fmt(_id for _id in (int(x) for x in c.get("admin_roles") or [])), inline=False)
+        await interaction.response.send_message(embed=embed, ephemeral=True, allowed_mentions=NO_PINGS)
+
+    panels_group = app_commands.Group(name="panels", description="Ticket panels: buttons people press to open a ticket (admins).", parent=ticket_group)
+
+    @panels_group.command(name="create", description="Post a new ticket panel in a channel.")
+    @app_commands.describe(channel="Where the panel goes.", title="Panel title.", description="Panel text.", button_label="Text on the button.",
+                           category="Optional. Tickets from this panel use this category.", staff_role="Optional. Tickets from this panel ping this role.")
+    async def ticket_panels_create(self, interaction: discord.Interaction, channel: discord.TextChannel, title: Optional[str] = None,
+                                   description: Optional[str] = None, button_label: Optional[str] = None,
+                                   category: Optional[discord.CategoryChannel] = None, staff_role: Optional[discord.Role] = None):
+        t = self._tcfg(interaction.guild.id)
+        if not (category or t.get("category_id")) or not (staff_role or t.get("staff_role_id")):
+            await interaction.response.send_message(embed=embed_err("Set Up First", "Run `/ticket setup` (or use the website dashboard) first, or give this panel its own category and staff role."), ephemeral=True)
+            return
+        if len(t.get("panels") or {}) >= 15:
+            await interaction.response.send_message(embed=embed_err("Too Many Panels", "A server can have 15 panels. Delete one first."), ephemeral=True)
+            return
+        pid = new_panel_id()
+        panel = {"title": (title or "")[:250], "description": (description or "")[:2000], "button_label": (button_label or "Open a ticket")[:80], "channel_id": channel.id}
+        if category:
+            panel["category_id"] = category.id
+        if staff_role and not staff_role.is_default() and not staff_role.managed:
+            panel["staff_role_id"] = staff_role.id
+        try:
+            msg = await post_panel(channel, pid, panel)
+        except Exception as e:
+            await interaction.response.send_message(embed=embed_err("Could Not Post", f"I need View Channel, Send Messages and Embed Links in {channel.mention}.\n`{str(e)[:150]}`"), ephemeral=True)
+            return
+        panel["message_id"] = msg.id
+        t.setdefault("panels", {})[pid] = panel
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Panel Posted", f"Panel `{pid}` is in {channel.mention}."), ephemeral=True)
+
+    @panels_group.command(name="delete", description="Delete a panel and its message.")
+    @app_commands.describe(panel_id="The panel id from /ticket panels list.")
+    async def ticket_panels_delete(self, interaction: discord.Interaction, panel_id: str):
+        panels = self._tcfg(interaction.guild.id).get("panels") or {}
+        panel = panels.pop(panel_id.strip().lower(), None)
+        if panel is None:
+            await interaction.response.send_message(embed=embed_err("No Such Panel", "Use `/ticket panels list`."), ephemeral=True)
+            return
+        save_guild_config(interaction.guild.id)
+        try:
+            ch = interaction.guild.get_channel(int(panel.get("channel_id") or 0))
+            if ch is not None and panel.get("message_id"):
+                await (await ch.fetch_message(int(panel["message_id"]))).delete()
+        except Exception:
+            pass
+        await interaction.response.send_message(embed=embed_ok("Panel Deleted", "The panel message is removed too."), ephemeral=True)
+
+    @panels_group.command(name="list", description="Show the ticket panels.")
+    async def ticket_panels_list(self, interaction: discord.Interaction):
+        panels = ticket_cfg(interaction.guild.id).get("panels") or {}
+        body = "\n".join(f"`{pid}`: {p.get('title') or 'Need Help?'} in <#{p.get('channel_id')}>" for pid, p in panels.items()) or "No panels yet. Create one with `/ticket panels create`."
+        await interaction.response.send_message(embed=embed_info("Ticket Panels", body[:3900], COLOR_GOLD), ephemeral=True)
 
 
 

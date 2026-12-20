@@ -3046,42 +3046,117 @@ def find_open_ticket(guild_id: int, user_id: int, kind: str) -> Optional[dict]:
     return None
 
 
+TICKET_DEFAULTS = {"welcome": "", "limit": 1, "claim": True, "autoclose_hours": 0, "user_close": True}
+TICKET_LIMIT_KINDS = {"support"}  # the per-person limit only counts these (premium purchases and shop orders are not limited)
+TICKET_AUTOCLOSE = {"last": 0.0}
+
+
+def tget(cfg: dict, key: str):
+    return cfg.get(key, TICKET_DEFAULTS.get(key))
+
+
+def _id_list(cfg: dict, key: str) -> List[int]:
+    out: List[int] = []
+    for v in cfg.get(key) or []:
+        try:
+            out.append(int(v))
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def ticket_staff_role_ids(cfg: dict) -> List[int]:
+    """The main staff role plus every support and admin role."""
+    ids: List[int] = []
+    for raw in [cfg.get("staff_role_id")] + _id_list(cfg, "support_roles") + _id_list(cfg, "admin_roles"):
+        try:
+            rid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if rid not in ids:
+            ids.append(rid)
+    return ids
+
+
 def is_ticket_staff(member: discord.Member, cfg: dict) -> bool:
     if str(member.id) in COMMAND_ADMINS:
         return True
     perms = member.guild_permissions
     if perms.administrator or perms.manage_channels:
         return True
-    role_id = cfg.get("staff_role_id")
-    return bool(role_id and any(r.id == int(role_id) for r in member.roles))
+    mine = {r.id for r in member.roles}
+    return any(rid in mine for rid in ticket_staff_role_ids(cfg))
+
+
+def is_ticket_admin(member: discord.Member, cfg: dict) -> bool:
+    if str(member.id) in COMMAND_ADMINS or member.guild_permissions.administrator:
+        return True
+    mine = {r.id for r in member.roles}
+    return any(rid in mine for rid in _id_list(cfg, "admin_roles"))
+
+
+def iter_tickets(guild_id: int, status: Optional[str] = None) -> List[dict]:
+    query: dict = {"guild_id": int(guild_id)}
+    if status:
+        query["status"] = status
+    if db_tickets is not None:
+        try:
+            return list(db_tickets.find(query, {"_id": 0}).limit(5000))
+        except Exception as e:
+            print(f"[Ticket List Error] {e}")
+    return [t for t in LOCAL_TICKETS.values() if all(t.get(k) == v for k, v in query.items())]
+
+
+def get_closed_ticket_by_number(guild_id: int, number: int) -> Optional[dict]:
+    for t in iter_tickets(guild_id, "closed"):
+        if int(t.get("ticket_id", 0)) == int(number):
+            return t
+    return None
+
+
+def ticket_welcome_text(cfg: dict, user, guild, number: int) -> str:
+    text = str(tget(cfg, "welcome") or "").strip()
+    return (text.replace("{user}", user.mention).replace("{server}", guild.name).replace("{ticket}", f"#{number:04d}"))[:1500]
 
 
 async def create_ticket(guild: discord.Guild, user: discord.abc.User, kind: str, subject: str, details: str = "",
-                        extra_fields: Optional[List[Tuple[str, str]]] = None) -> Tuple[Optional[discord.TextChannel], str]:
+                        extra_fields: Optional[List[Tuple[str, str]]] = None, panel: Optional[dict] = None,
+                        number: Optional[int] = None, reopened_by=None) -> Tuple[Optional[discord.TextChannel], str]:
     """Opens a private ticket channel. Returns (channel, "") or (None / existing channel, reason)."""
     cfg = ticket_cfg(guild.id)
-    category = guild.get_channel(int(cfg["category_id"])) if cfg.get("category_id") else None
-    staff_role = guild.get_role(int(cfg["staff_role_id"])) if cfg.get("staff_role_id") else None
+    panel = panel or {}
+    cat_id = panel.get("category_id") or cfg.get("category_id")
+    role_id = panel.get("staff_role_id") or cfg.get("staff_role_id")
+    category = guild.get_channel(int(cat_id)) if cat_id else None
+    staff_role = guild.get_role(int(role_id)) if role_id else None
     if category is None or staff_role is None:
-        return None, "Tickets are not set up in this server. An admin must run `/ticket setup`."
+        return None, "Tickets are not set up in this server. An admin must run `/ticket setup` or use the ticket dashboard on the website."
+    if user.id in _id_list(cfg, "blacklist"):
+        return None, "You are not allowed to open tickets in this server."
 
-    if kind == "support":  # one open support ticket per person
-        existing = find_open_ticket(guild.id, user.id, kind)
-        if existing:
-            channel = guild.get_channel(int(existing["channel_id"]))
-            if channel is not None:
-                return channel, "exists"
+    if number is None and kind in TICKET_LIMIT_KINDS:  # per-person limit (reopening skips it)
+        limit = max(1, int(tget(cfg, "limit") or 1))
+        alive = [t for t in iter_tickets(guild.id, "open")
+                 if int(t.get("user_id", 0)) == user.id and t.get("kind") in TICKET_LIMIT_KINDS
+                 and guild.get_channel(int(t["channel_id"])) is not None]
+        if len(alive) >= limit:
+            if limit == 1:
+                return guild.get_channel(int(alive[0]["channel_id"])), "exists"
+            return None, f"You already have {len(alive)} open tickets, which is the limit here. Close one before opening another."
 
-    number = next_ticket_number(guild.id)
+    number = number or next_ticket_number(guild.id)
     safe_name = re.sub(r"[^a-z0-9]+", "-", user.name.lower()).strip("-")[:20] or "user"
+    full_access = dict(view_channel=True, send_messages=True, read_message_history=True, attach_files=True, embed_links=True)
     overwrites = {
         guild.default_role: discord.PermissionOverwrite(view_channel=False),
-        user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, attach_files=True, embed_links=True),
-        staff_role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True,
-                                                attach_files=True, embed_links=True, manage_messages=True),
+        user: discord.PermissionOverwrite(**full_access),
         guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True,
                                               manage_channels=True, embed_links=True, attach_files=True),
     }
+    for rid in dict.fromkeys([staff_role.id] + ticket_staff_role_ids(cfg)):
+        role = guild.get_role(rid)
+        if role is not None:
+            overwrites[role] = discord.PermissionOverwrite(manage_messages=True, **full_access)
     try:
         channel = await guild.create_text_channel(
             f"{kind}-{number:04d}-{safe_name}", category=category, overwrites=overwrites,
@@ -3092,10 +3167,14 @@ async def create_ticket(guild: discord.Guild, user: discord.abc.User, kind: str,
         return None, f"I could not create the ticket channel: `{str(e)[:200]}`"
 
     ticket = {"ticket_id": number, "guild_id": guild.id, "channel_id": channel.id, "user_id": user.id, "kind": kind,
-              "subject": subject[:200], "created_at": datetime.now(timezone.utc).timestamp(), "status": "open"}
+              "subject": subject[:200], "created_at": datetime.now(timezone.utc).timestamp(), "status": "open",
+              "panel_id": panel.get("id", ""), "claimed_by": None}
     save_ticket(ticket)
 
     embed = discord.Embed(title=f"Ticket #{number:04d} | {TICKET_KINDS.get(kind, kind)}", color=COLOR_PURPLE)
+    welcome = ticket_welcome_text(cfg, user, guild, number)
+    if welcome:
+        embed.description = welcome
     embed.add_field(name="Opened By", value=f"{user.mention}\n`{user.id}`", inline=True)
     embed.add_field(name="Type", value=f"`{TICKET_KINDS.get(kind, kind)}`", inline=True)
     embed.add_field(name="Subject", value=f"`{subject[:200]}`", inline=False)
@@ -3103,12 +3182,19 @@ async def create_ticket(guild: discord.Guild, user: discord.abc.User, kind: str,
         embed.add_field(name="Details", value=details[:1000], inline=False)
     for name, value in (extra_fields or []):
         embed.add_field(name=name, value=value, inline=True)
-    embed.set_footer(text="Staff: press Close Ticket when this is done. A transcript is saved.")
+    if reopened_by is not None:
+        embed.add_field(name="Reopened By", value=f"{reopened_by.mention}", inline=True)
+    embed.set_footer(text="Staff: use Claim to take this ticket, Close when it is done. A transcript is saved.")
+
+    on_call = [m for m in (guild.get_member(i) for i in _id_list(cfg, "oncall")) if m is not None]
+    ping = " ".join(m.mention for m in on_call) if on_call else staff_role.mention
     try:
-        await channel.send(
-            content=f"{user.mention} {staff_role.mention}", embed=embed, view=TicketCloseView(),
+        sent = await channel.send(
+            content=f"{user.mention} {ping}", embed=embed, view=TicketCloseView(show_claim=bool(tget(cfg, "claim"))),
             allowed_mentions=discord.AllowedMentions(users=True, roles=[staff_role])
         )
+        ticket["welcome_message_id"] = sent.id
+        save_ticket(ticket)
     except Exception as e:
         print(f"[Ticket Welcome Error] {e!r}")
     return channel, ""
@@ -3132,18 +3218,21 @@ async def build_transcript(channel: discord.TextChannel) -> Tuple[str, int]:
     return "\n".join(lines) or "(no messages)", count
 
 
-async def close_ticket(bot: commands.Bot, channel: discord.TextChannel, closed_by: discord.abc.User) -> bool:
+async def close_ticket(bot: commands.Bot, channel: discord.TextChannel, closed_by: discord.abc.User, reason: str = "") -> bool:
     """Saves a transcript to the log channel (and DMs it to the opener), then deletes the channel."""
     ticket = get_ticket_by_channel(channel.id)
     if ticket is None:
         return False
+    reason = (reason or "").strip()[:300]
     guild = channel.guild
     cfg = ticket_cfg(guild.id)
     text, count = await build_transcript(channel)
     filename = f"transcript-{ticket['ticket_id']:04d}.txt"
+    claimed = ticket.get("claimed_by")
     header = (f"Ticket #{ticket['ticket_id']:04d} | {TICKET_KINDS.get(ticket['kind'], ticket['kind'])}\n"
               f"Subject: {ticket['subject']}\nOpened by: {ticket['user_id']}\nClosed by: {closed_by} ({closed_by.id})\n"
-              f"Messages: {count}\n{'-' * 40}\n")
+              + (f"Claimed by: {claimed}\n" if claimed else "") + (f"Reason: {reason}\n" if reason else "")
+              + f"Messages: {count}\n{'-' * 40}\n")
     data = (header + text).encode("utf-8")
     duration = datetime.now(timezone.utc).timestamp() - ticket["created_at"]
     hours, rest = divmod(int(duration), 3600)
@@ -3157,6 +3246,10 @@ async def close_ticket(bot: commands.Bot, channel: discord.TextChannel, closed_b
         ("Messages", f"`{count}`"),
         ("Open For", f"`{hours}h {rest // 60}m`"),
     ]
+    if claimed:
+        log_items.append(("Claimed By", f"<@{claimed}>"))
+    if reason:
+        log_items.append(("Reason", reason))
     embed = build_log_embed(f"Ticket #{ticket['ticket_id']:04d} Closed", COLOR_GRAY, log_items)  # used for the DM copy
 
     delivered = False
@@ -3179,14 +3272,137 @@ async def close_ticket(bot: commands.Bot, channel: discord.TextChannel, closed_b
         return False  # keep the channel so the transcript is not lost
     ticket["status"] = "closed"
     ticket["closed_by"] = closed_by.id
+    ticket["close_reason"] = reason
     ticket["closed_at"] = datetime.now(timezone.utc).timestamp()
     save_ticket(ticket)
     LOCAL_TICKETS.pop(channel.id, None)
     try:
-        await channel.delete(reason=f"Ticket closed by {closed_by}")
+        await channel.delete(reason=f"Ticket closed by {closed_by}" + (f": {reason}" if reason else ""))
     except Exception as e:
         print(f"[Ticket Delete Error] {e!r}")
     return True
+
+
+async def respond_and_close(interaction: discord.Interaction, reason: str = ""):
+    """Shared by the Close button, /ticket close and the close request. Answers the interaction, then closes."""
+    note = "Saving the transcript. This channel will be deleted in a moment."
+    await interaction.response.send_message(embed=embed_info("Closing Ticket", note, COLOR_GOLD))
+    ok = await close_ticket(interaction.client, interaction.channel, interaction.user, reason)
+    if not ok:
+        try:
+            await interaction.followup.send(embed=embed_err(
+                "Could Not Close", "I could not save the transcript, so the ticket stays open. Check the log channel and my permissions."))
+        except Exception:
+            pass
+
+
+def can_close_ticket(member: discord.Member, ticket: dict, cfg: dict) -> bool:
+    if is_ticket_staff(member, cfg):
+        return True
+    return bool(tget(cfg, "user_close")) and int(ticket.get("user_id", 0)) == member.id
+
+
+async def _show_claim(channel: discord.TextChannel, ticket: dict):
+    """Shows who claimed the ticket on the first message of the ticket."""
+    mid = ticket.get("welcome_message_id")
+    if not mid:
+        return
+    try:
+        msg = await channel.fetch_message(int(mid))
+        if not msg.embeds:
+            return
+        emb = msg.embeds[0]
+        for i, f in enumerate(list(emb.fields)):
+            if f.name == "Claimed By":
+                emb.remove_field(i)
+                break
+        if ticket.get("claimed_by"):
+            emb.add_field(name="Claimed By", value=f"<@{ticket['claimed_by']}>", inline=True)
+        await msg.edit(embed=emb)
+    except Exception as e:
+        print(f"[Ticket Claim Display Error] {e!r}")
+
+
+async def do_claim(channel: discord.TextChannel, member: discord.Member) -> Tuple[bool, str]:
+    ticket = get_ticket_by_channel(channel.id)
+    cfg = ticket_cfg(channel.guild.id)
+    if ticket is None:
+        return False, "Use this inside a ticket channel."
+    if not is_ticket_staff(member, cfg):
+        return False, "Only staff can claim tickets."
+    if not tget(cfg, "claim"):
+        return False, "Claiming is turned off in this server."
+    current = ticket.get("claimed_by")
+    if current and int(current) == member.id:
+        return False, "You already claimed this ticket."
+    if current:
+        return False, f"<@{current}> already claimed this ticket. An admin can use `/ticket transfer`."
+    ticket["claimed_by"] = member.id
+    ticket["claimed_at"] = datetime.now(timezone.utc).timestamp()
+    save_ticket(ticket)
+    await _show_claim(channel, ticket)
+    return True, f"{member.mention} claimed this ticket."
+
+
+async def do_unclaim(channel: discord.TextChannel, member: discord.Member) -> Tuple[bool, str]:
+    ticket = get_ticket_by_channel(channel.id)
+    cfg = ticket_cfg(channel.guild.id)
+    if ticket is None:
+        return False, "Use this inside a ticket channel."
+    current = ticket.get("claimed_by")
+    if not current:
+        return False, "Nobody has claimed this ticket."
+    if int(current) != member.id and not is_ticket_admin(member, cfg):
+        return False, f"Only <@{current}> or an admin can unclaim this ticket."
+    ticket["claimed_by"] = None
+    save_ticket(ticket)
+    await _show_claim(channel, ticket)
+    return True, f"{member.mention} released this ticket. Staff can claim it now."
+
+
+async def do_transfer(channel: discord.TextChannel, by: discord.Member, to: discord.Member) -> Tuple[bool, str]:
+    ticket = get_ticket_by_channel(channel.id)
+    cfg = ticket_cfg(channel.guild.id)
+    if ticket is None:
+        return False, "Use this inside a ticket channel."
+    if to.bot or not is_ticket_staff(to, cfg):
+        return False, f"{to.mention} is not ticket staff."
+    current = ticket.get("claimed_by")
+    if current and int(current) != by.id and not is_ticket_admin(by, cfg):
+        return False, f"Only <@{current}> or an admin can transfer this ticket."
+    ticket["claimed_by"] = to.id
+    ticket["claimed_at"] = datetime.now(timezone.utc).timestamp()
+    save_ticket(ticket)
+    await _show_claim(channel, ticket)
+    return True, f"{by.mention} transferred this ticket to {to.mention}."
+
+
+async def reopen_ticket(guild: discord.Guild, ticket: dict, by: discord.Member) -> Tuple[Optional[discord.TextChannel], str]:
+    """Makes a new channel for a closed ticket (same number and person). The old transcript stays in the log channel."""
+    member = guild.get_member(int(ticket["user_id"]))
+    if member is None:
+        try:
+            member = await guild.fetch_member(int(ticket["user_id"]))
+        except Exception:
+            member = None
+    if member is None:
+        return None, "That person is not in this server any more."
+    channel, note = await create_ticket(guild, member, ticket.get("kind", "support"), ticket.get("subject") or "Reopened ticket",
+                                        number=int(ticket["ticket_id"]), reopened_by=by)
+    if channel is None:
+        return None, note
+    ticket["status"] = "reopened"
+    ticket["superseded_by"] = channel.id
+    save_ticket(ticket)
+    return channel, ""
+
+
+class TicketCloseModal(discord.ui.Modal, title="Close Ticket"):
+    reason = discord.ui.TextInput(label="Reason (optional)", style=discord.TextStyle.paragraph, required=False, max_length=300,
+                                  placeholder="Shown in the transcript log")
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await respond_and_close(interaction, self.reason.value)
 
 
 class TicketOpenModal(discord.ui.Modal):
@@ -3194,16 +3410,24 @@ class TicketOpenModal(discord.ui.Modal):
     details = discord.ui.TextInput(label="Details", style=discord.TextStyle.paragraph, required=False, max_length=900,
                                    placeholder="Tell us what you need")
 
-    def __init__(self, kind: str):
+    def __init__(self, kind: str, panel_id: Optional[str] = None):
         super().__init__(title="Premium Purchase" if kind == "purchase" else "Open A Ticket")
         self.kind = kind
+        self.panel_id = panel_id
         if kind == "purchase":
             self.subject.label = "What do you want to buy?"
             self.details.label = "How do you want to pay? Any notes?"
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
-        channel, note = await create_ticket(interaction.guild, interaction.user, self.kind, self.subject.value, self.details.value)
+        panel = None
+        if self.panel_id:
+            panel = (ticket_cfg(interaction.guild.id).get("panels") or {}).get(self.panel_id)
+            if panel is None:
+                await interaction.followup.send(embed=embed_err("Panel Removed", "This ticket panel was removed by an admin."), ephemeral=True)
+                return
+            panel = {**panel, "id": self.panel_id}
+        channel, note = await create_ticket(interaction.guild, interaction.user, self.kind, self.subject.value, self.details.value, panel=panel)
         if channel is None:
             await interaction.followup.send(embed=embed_err("Could Not Open Ticket", note), ephemeral=True)
         elif note == "exists":
@@ -3228,23 +3452,129 @@ class TicketPanelView(discord.ui.View):
         await interaction.response.send_modal(TicketOpenModal("purchase"))
 
 
+class TicketPanelButton(discord.ui.DynamicItem[discord.ui.Button], template=r"ticket_panel:(?P<pid>[a-z0-9]{4,12})"):
+    """One button per panel. The panel id is in the custom id, so every panel keeps working after a restart."""
+
+    def __init__(self, pid: str, label: str = "Open a ticket"):
+        super().__init__(discord.ui.Button(label=(label or "Open a ticket")[:80], style=discord.ButtonStyle.primary, custom_id=f"ticket_panel:{pid}"))
+        self.pid = pid
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match, /):
+        return cls(match["pid"], item.label or "Open a ticket")
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await blocked_check(interaction)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(TicketOpenModal("support", panel_id=self.pid))
+
+
+def build_panel_embed(panel: dict) -> discord.Embed:
+    return discord.Embed(title=(panel.get("title") or "Need Help?")[:250],
+                         description=(panel.get("description") or "Press the button below to open a private ticket. Our staff will answer you there.")[:2000],
+                         color=COLOR_PURPLE)
+
+
+async def post_panel(channel: discord.abc.Messageable, pid: str, panel: dict) -> discord.Message:
+    view = discord.ui.View(timeout=None)
+    view.add_item(TicketPanelButton(pid, panel.get("button_label") or "Open a ticket"))
+    return await channel.send(embed=build_panel_embed(panel), view=view)
+
+
+def new_panel_id() -> str:
+    import uuid as _uuid
+    return _uuid.uuid4().hex[:6]
+
+
 class TicketCloseView(discord.ui.View):
-    def __init__(self):
+    def __init__(self, show_claim: bool = True):
         super().__init__(timeout=None)
+        if not show_claim:
+            self.remove_item(self.claim_btn)
+
+    @discord.ui.button(label="Claim", style=discord.ButtonStyle.success, custom_id="ticket_claim")
+    async def claim_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        ok, text = await do_claim(interaction.channel, interaction.user)
+        if ok:
+            await interaction.response.send_message(embed=embed_ok("Ticket Claimed", text), allowed_mentions=discord.AllowedMentions.none())
+        else:
+            await interaction.response.send_message(embed=embed_err("Could Not Claim", text), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @discord.ui.button(label="Close Ticket", style=discord.ButtonStyle.danger, custom_id="ticket_close")
     async def close_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         cfg = ticket_cfg(interaction.guild.id)
-        if not is_ticket_staff(interaction.user, cfg):
-            await interaction.response.send_message(embed=embed_err("Staff Only", "Only staff can close tickets."), ephemeral=True)
+        ticket = get_ticket_by_channel(interaction.channel.id)
+        if ticket is None or not can_close_ticket(interaction.user, ticket, cfg):
+            await interaction.response.send_message(embed=embed_err("Staff Only", "Only staff can close this ticket."), ephemeral=True)
             return
-        await interaction.response.send_message(embed=embed_info("Closing Ticket", "Saving the transcript. This channel will be deleted in a moment.", COLOR_GOLD))
-        ok = await close_ticket(interaction.client, interaction.channel, interaction.user)
-        if not ok:
-            try:
-                await interaction.followup.send(embed=embed_err("Could Not Close", "I could not save the transcript, so the ticket stays open. Check the log channel and my permissions."))
-            except Exception:
-                pass
+        await interaction.response.send_modal(TicketCloseModal())
+
+
+class TicketCloseRequestView(discord.ui.View):
+    """Staff asks the person to confirm that the ticket can be closed."""
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @staticmethod
+    def _reason(interaction: discord.Interaction) -> str:
+        try:
+            for f in interaction.message.embeds[0].fields:
+                if f.name == "Reason":
+                    return f.value
+        except Exception:
+            pass
+        return ""
+
+    @discord.ui.button(label="Close ticket", style=discord.ButtonStyle.danger, custom_id="ticket_cr_yes")
+    async def yes_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        cfg = ticket_cfg(interaction.guild.id)
+        ticket = get_ticket_by_channel(interaction.channel.id)
+        if ticket is None or not (int(ticket["user_id"]) == interaction.user.id or is_ticket_staff(interaction.user, cfg)):
+            await interaction.response.send_message(embed=embed_err("Not Yours", "Only the person who opened this ticket, or staff, can answer."), ephemeral=True)
+            return
+        try:
+            await interaction.message.edit(view=None)
+        except Exception:
+            pass
+        await respond_and_close(interaction, self._reason(interaction) or "Closed after a close request.")
+
+    @discord.ui.button(label="Keep open", style=discord.ButtonStyle.secondary, custom_id="ticket_cr_no")
+    async def no_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        cfg = ticket_cfg(interaction.guild.id)
+        ticket = get_ticket_by_channel(interaction.channel.id)
+        if ticket is None or not (int(ticket["user_id"]) == interaction.user.id or is_ticket_staff(interaction.user, cfg)):
+            await interaction.response.send_message(embed=embed_err("Not Yours", "Only the person who opened this ticket, or staff, can answer."), ephemeral=True)
+            return
+        await interaction.response.edit_message(embed=embed_info("Kept Open", f"{interaction.user.mention} wants to keep this ticket open.", COLOR_GOLD), view=None)
+
+
+async def process_ticket_autoclose(bot: commands.Bot):
+    """Closes tickets that had no message for the number of hours an admin chose. Runs about every 10 minutes."""
+    now = datetime.now(timezone.utc).timestamp()
+    if now - TICKET_AUTOCLOSE["last"] < 600:
+        return
+    TICKET_AUTOCLOSE["last"] = now
+    closed = 0
+    for guild in list(bot.guilds):
+        cfg = ticket_cfg(guild.id)
+        hours = int(tget(cfg, "autoclose_hours") or 0)
+        if hours <= 0:
+            continue
+        for t in await asyncio.to_thread(iter_tickets, guild.id, "open"):
+            if closed >= 5:
+                return
+            if t.get("autoclose_exclude"):
+                continue
+            channel = guild.get_channel(int(t["channel_id"]))
+            if channel is None:
+                continue
+            last = discord.utils.snowflake_time(channel.last_message_id).timestamp() if channel.last_message_id else channel.created_at.timestamp()
+            if now - last < hours * 3600:
+                continue
+            if await close_ticket(bot, channel, guild.me, f"Closed automatically after {hours} hours without a message."):
+                closed += 1
 
 
 # -------------------------------------------------------------
@@ -3836,13 +4166,217 @@ async def _job_text_channel(bot, params: dict, key: str = "channel_id"):
     return ch
 
 
+DASH_JOB_TYPES = {"ticket_scan", "ticket_apply"}  # the only jobs a server admin (not the bot owner) may queue from the website
+
+
+async def _dash_guild(bot, params: dict, by: str) -> discord.Guild:
+    """The server for a dashboard job. The bot checks again that the person is an admin or the owner there."""
+    gid = _job_id(params, "guild_id")
+    guild = bot.get_guild(gid)
+    if guild is None:
+        raise ValueError("The bot is not in that server. Invite the bot first, then scan again.")
+    if by in OWNER_IDS:
+        return guild
+    member = guild.get_member(int(by))
+    if member is None:
+        try:
+            member = await guild.fetch_member(int(by))
+        except Exception:
+            member = None
+    if member is None or not (member.guild_permissions.administrator or guild.owner_id == member.id):
+        raise ValueError("You need the Administrator permission, or to own the server, to use the ticket dashboard.")
+    return guild
+
+
+def _dash_cfg_view(guild: discord.Guild) -> dict:
+    cfg = ticket_cfg(guild.id)
+    panels = []
+    for pid, pn in (cfg.get("panels") or {}).items():
+        panels.append({"id": pid, "title": pn.get("title", ""), "channel_id": str(pn.get("channel_id") or "")})
+    return {"category_id": str(cfg.get("category_id") or ""), "staff_role_id": str(cfg.get("staff_role_id") or ""),
+            "log_channel_id": str(cfg.get("log_channel_id") or ""), "welcome": str(tget(cfg, "welcome") or ""),
+            "limit": int(tget(cfg, "limit") or 1), "claim": bool(tget(cfg, "claim")),
+            "autoclose_hours": int(tget(cfg, "autoclose_hours") or 0), "user_close": bool(tget(cfg, "user_close")),
+            "panels": panels}
+
+
+async def _dash_scan(bot, p: dict, by: str) -> str:
+    guild = await _dash_guild(bot, p, by)
+    if db_settings is None:
+        raise ValueError("No database connection.")
+    perms = guild.me.guild_permissions
+    snap = {
+        "guild": {"id": str(guild.id), "name": guild.name, "icon": guild.icon.key if guild.icon else ""},
+        "bot": {"manage_channels": bool(perms.manage_channels), "manage_roles": bool(perms.manage_roles)},
+        "categories": [{"id": str(c.id), "name": c.name} for c in guild.categories[:200]],
+        "channels": [{"id": str(c.id), "name": c.name, "category_id": str(c.category_id or "")} for c in guild.text_channels[:500]],
+        "roles": [{"id": str(r.id), "name": r.name, "color": r.color.value, "position": r.position}
+                  for r in reversed(guild.roles) if not r.is_default() and not r.managed][:250],
+        "config": _dash_cfg_view(guild),
+        "at": datetime.now(timezone.utc).timestamp(), "by": by,
+    }
+    await asyncio.to_thread(lambda: db_settings.update_one({"_id": f"ticketscan:{guild.id}"}, {"$set": snap}, upsert=True))
+    return f"Scanned {guild.name}: {len(snap['categories'])} categories, {len(snap['channels'])} channels, {len(snap['roles'])} roles."
+
+
+def _dash_name(raw, fallback: str, limit: int, channel: bool = False) -> str:
+    text = str(raw or "").strip()
+    if channel:
+        text = re.sub(r"[^a-z0-9_-]+", "-", text.lower()).strip("-")
+    text = text[:limit].strip()
+    return text or fallback
+
+
+async def _dash_apply(bot, p: dict, by: str) -> str:
+    guild = await _dash_guild(bot, p, by)
+    me = guild.me
+    why = f"Ticket dashboard (requested by {by})"
+    done: List[str] = []
+
+    def spec(key: str) -> dict:
+        v = p.get(key)
+        return v if isinstance(v, dict) else {}
+
+    def pick_id(s: dict, label: str) -> int:
+        raw = str(s.get("id", "")).strip()
+        if not (raw.isdigit() and 15 <= len(raw) <= 21):
+            raise ValueError(f"Pick an existing {label}, or choose to create a new one.")
+        return int(raw)
+
+    cat_s, role_s, log_s, panel_s = spec("category"), spec("staff_role"), spec("log_channel"), spec("panel")
+    settings = spec("settings")
+    post_panel_now = bool(panel_s.get("post"))
+
+    # 1. check everything first, so a wrong choice stops the job before anything is created
+    need_channels = need_roles = False
+    category = role = log_ch = panel_ch = None
+    if cat_s.get("mode") == "existing":
+        category = guild.get_channel(pick_id(cat_s, "category"))
+        if not isinstance(category, discord.CategoryChannel):
+            raise ValueError("That ticket category does not exist in this server. Scan again.")
+    else:
+        need_channels = True
+    if role_s.get("mode") == "existing":
+        role = guild.get_role(pick_id(role_s, "staff role"))
+        if role is None or role.is_default() or role.managed:
+            raise ValueError("Pick a normal staff role (not @everyone or a bot role).")
+    else:
+        need_roles = True
+
+    def check_channel(s: dict, label: str):
+        nonlocal need_channels
+        if s.get("mode") == "existing":
+            ch = guild.get_channel(pick_id(s, label))
+            if ch is None or not isinstance(ch, discord.TextChannel):
+                raise ValueError(f"The {label} does not exist in this server. Scan again.")
+            return ch
+        need_channels = True
+        parent = s.get("parent") if isinstance(s.get("parent"), dict) else {}
+        if parent.get("mode") == "existing":
+            if not isinstance(guild.get_channel(pick_id(parent, "parent category")), discord.CategoryChannel):
+                raise ValueError(f"The category chosen for the new {label} does not exist. Scan again.")
+        return None
+
+    log_ch = check_channel(log_s, "transcript channel")
+    if log_ch is not None:
+        pm = log_ch.permissions_for(me)
+        if not (pm.view_channel and pm.send_messages and pm.embed_links and pm.attach_files):
+            raise ValueError(f"I need View Channel, Send Messages, Embed Links and Attach Files in #{log_ch.name}.")
+    if post_panel_now:
+        panel_ch = check_channel(panel_s.get("channel") if isinstance(panel_s.get("channel"), dict) else {}, "panel channel")
+        if panel_ch is not None:
+            pm = panel_ch.permissions_for(me)
+            if not (pm.view_channel and pm.send_messages and pm.embed_links):
+                raise ValueError(f"I need View Channel, Send Messages and Embed Links in #{panel_ch.name}.")
+    if need_channels and not me.guild_permissions.manage_channels:
+        raise ValueError("I need the Manage Channels permission to create channels and categories. Give it to my role, then try again.")
+    if need_roles and not me.guild_permissions.manage_roles:
+        raise ValueError("I need the Manage Roles permission to create the staff role. Give it to my role, then try again.")
+    if category is None and not me.guild_permissions.manage_channels:
+        raise ValueError("I need the Manage Channels permission to open ticket channels.")
+
+    # 2. create what is new
+    try:
+        if role is None:
+            role = await guild.create_role(name=_dash_name(role_s.get("name"), "Ticket Staff", 100), reason=why)
+            done.append(f"created role @{role.name}")
+        hidden = {guild.default_role: discord.PermissionOverwrite(view_channel=False), role: discord.PermissionOverwrite(view_channel=True),
+                  me: discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True, attach_files=True, manage_channels=True)}
+        if category is None:
+            category = await guild.create_category(_dash_name(cat_s.get("name"), "Tickets", 100), overwrites=hidden, reason=why)
+            done.append(f"created category {category.name}")
+
+        async def make_channel(s: dict, fallback: str, overwrites: dict):
+            parent_s = s.get("parent") if isinstance(s.get("parent"), dict) else {}
+            parent = None
+            if parent_s.get("mode") == "existing":
+                parent = guild.get_channel(pick_id(parent_s, "parent category"))
+            elif parent_s.get("mode") == "new":
+                parent = await guild.create_category(_dash_name(parent_s.get("name"), "Ticket Setup", 100), reason=why)
+                done.append(f"created category {parent.name}")
+            ch = await guild.create_text_channel(_dash_name(s.get("name"), fallback, 90, channel=True), category=parent, overwrites=overwrites, reason=why)
+            done.append(f"created channel #{ch.name}")
+            return ch
+
+        if log_ch is None:
+            log_ch = await make_channel(log_s, "ticket-logs", hidden)
+        if post_panel_now and panel_ch is None:
+            public = {guild.default_role: discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True),
+                      me: discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True)}
+            panel_ch = await make_channel(panel_s.get("channel") if isinstance(panel_s.get("channel"), dict) else {}, "open-a-ticket", public)
+    except discord.Forbidden:
+        raise ValueError("Discord refused. Check my role is high enough and has Manage Channels and Manage Roles. Created so far: " + (", ".join(done) or "nothing"))
+    except discord.HTTPException as e:
+        raise ValueError(f"Discord error: {str(e)[:150]}. Created so far: " + (", ".join(done) or "nothing"))
+
+    # 3. save the settings
+    cfg = get_guild_config(guild.id)
+    t = dict(cfg.get("tickets") or {})
+    t.update({"category_id": category.id, "staff_role_id": role.id, "log_channel_id": log_ch.id})
+    if "welcome" in settings:
+        t["welcome"] = str(settings.get("welcome") or "")[:1000]
+    for key, lo, hi in (("limit", 1, 10), ("autoclose_hours", 0, 720)):
+        if key in settings:
+            try:
+                t[key] = max(lo, min(hi, int(settings[key])))
+            except (TypeError, ValueError):
+                pass
+    for key in ("claim", "user_close"):
+        if key in settings:
+            t[key] = bool(settings[key])
+    cfg["tickets"] = t
+    saved = await asyncio.to_thread(save_guild_config, guild.id)
+
+    # 4. post the panel
+    if post_panel_now and panel_ch is not None:
+        pid = new_panel_id()
+        panel = {"title": _dash_name(panel_s.get("title"), "Need Help?", 250), "description": str(panel_s.get("description") or "")[:2000],
+                 "button_label": _dash_name(panel_s.get("button_label"), "Open a ticket", 80), "channel_id": panel_ch.id}
+        try:
+            msg = await post_panel(panel_ch, pid, panel)
+            panel["message_id"] = msg.id
+            t.setdefault("panels", {})[pid] = panel
+            await asyncio.to_thread(save_guild_config, guild.id)
+            done.append(f"posted the panel in #{panel_ch.name}")
+        except Exception as e:
+            done.append(f"could not post the panel ({str(e)[:80]})")
+    summary = "Tickets are ready in " + guild.name + ". " + (("; ".join(done))[:1].upper() + ("; ".join(done))[1:] + "." if done else "Used the channels and role you picked.")
+    if not saved:
+        summary += " Warning: the database could not be reached, so this only lasts until the bot restarts."
+    return summary[:900]
+
+
 async def run_owner_job(bot, job: dict) -> str:
     """Runs one owner job. Raises ValueError with a clear message when the input is wrong."""
     t = str(job.get("type", ""))
     p = job.get("params") or {}
     by = str(job.get("by", ""))
-    if by not in OWNER_IDS:
+    if by not in OWNER_IDS and t not in DASH_JOB_TYPES:
         raise ValueError("This job was not made by an owner.")
+    if t == "ticket_scan":
+        return await _dash_scan(bot, p, by)
+    if t == "ticket_apply":
+        return await _dash_apply(bot, p, by)
 
     if t == "panel":
         kind = p.get("kind")
@@ -4363,7 +4897,7 @@ class FeaturesCog(commands.Cog):
     @tasks.loop(seconds=1)
     async def owner_jobs_loop(self):
         # Every step is guarded: one error or one slow database call must never stop the loop (a stopped loop does not restart by itself).
-        for step in (process_brand_change, process_owner_jobs, process_import_requests, process_security_alerts, process_shop_requests):
+        for step in (process_brand_change, process_owner_jobs, process_import_requests, process_security_alerts, process_shop_requests, process_ticket_autoclose):
             try:
                 await asyncio.wait_for(step(self.bot), timeout=45)
             except asyncio.TimeoutError:
@@ -5444,6 +5978,8 @@ async def setup(bot: commands.Bot):
     bot.add_view(GiveawayView())
     bot.add_view(TicketPanelView())
     bot.add_view(TicketCloseView())
+    bot.add_view(TicketCloseRequestView())
+    bot.add_dynamic_items(TicketPanelButton)
     bot.add_view(SiteUnlockView())
     if HAS_CARD_LAYOUT:
         try:
