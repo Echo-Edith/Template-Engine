@@ -68,7 +68,7 @@ html[data-design="charcoal"] :is(a, button, input, select, textarea, [tabindex])
 html[data-design="charcoal"] .form-control:focus-visible { outline: none; }
 
 /* ---------- 3. menu (side rail on desktop, tab bar on phones) ---------- */
-html[data-design="charcoal"] body.has-shell { align-items: flex-start; padding: 36px 40px 56px 280px; }
+html[data-design="charcoal"] body.has-shell { align-items: center; justify-content: center; padding: 32px 40px 32px 280px; }
 html[data-design="charcoal"] #shell-nav { display: flex; flex-direction: column; position: fixed; z-index: 60; left: 0; top: 0; bottom: 0; width: 240px; padding: 20px 12px 14px;
   background: var(--discord-sidebar); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
   border-right: 1px solid var(--line); box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04); }
@@ -192,19 +192,66 @@ html[data-design="charcoal"] .own-tabs button { width: auto; border-radius: 8px;
 html[data-design="charcoal"] .own-tabs button.on, html[data-design="charcoal"] .sec-levels button.cur { background: var(--accent-purple) !important; color: var(--on-accent) !important; border-color: var(--accent-purple) !important; }
 html[data-design="charcoal"] .own-stat div { text-align: left; }
 
-/* ---------- 9. phones: the menu becomes a tab bar ---------- */
+/* ---------- 9. every screen size ----------
+   Big screens: the card stays centered and grows a little.
+   Tablets and phones (up to 920px): the menu becomes a tab bar and the card centers in the space above it.
+   Small phones: tighter spacing, 16px inputs (so iPhones don't zoom in), and a smaller tab bar. */
+@media (min-width: 1500px) {
+  html[data-design="charcoal"] body.has-shell { padding-left: 300px; }
+  html[data-design="charcoal"] #shell-nav { width: 260px; }
+  html[data-design="charcoal"] body.has-shell #panel-wrapper { max-width: 960px; }
+  html[data-design="charcoal"] body.has-shell #panel-wrapper.layout-mode { max-width: 1200px; }
+}
+@media (min-width: 921px) and (max-width: 1100px) {
+  html[data-design="charcoal"] body.has-shell { padding: 28px 24px 28px 224px; }
+  html[data-design="charcoal"] #shell-nav { width: 200px; }
+  html[data-design="charcoal"] #panel-wrapper { padding: 30px 28px; }
+}
 @media (max-width: 920px) {
-  html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding: 16px 12px 96px; }
-  html[data-design="charcoal"] #shell-nav { top: auto; right: 0; bottom: 0; left: 0; width: auto; height: 66px; flex-direction: row; align-items: stretch; padding: 6px 8px; border-right: 0; border-top: 1px solid var(--line); }
+  html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding: 16px 14px calc(88px + env(safe-area-inset-bottom)); padding-left: calc(14px + env(safe-area-inset-left)); padding-right: calc(14px + env(safe-area-inset-right)); }
+  html[data-design="charcoal"] #shell-nav { top: auto; right: 0; bottom: 0; left: 0; width: auto; height: calc(68px + env(safe-area-inset-bottom)); flex-direction: row; align-items: stretch; padding: 6px calc(8px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); border-right: 0; border-top: 1px solid var(--line); box-shadow: 0 -8px 24px -12px rgba(0, 0, 0, 0.6); }
   html[data-design="charcoal"] #shell-nav .shell-brand, html[data-design="charcoal"] #shell-nav .shell-foot a { display: none; }
-  html[data-design="charcoal"] .shell-links { flex-direction: row; flex: 1; gap: 2px; }
+  html[data-design="charcoal"] .shell-links { flex-direction: row; flex: 1; gap: 2px; min-width: 0; }
+  html[data-design="charcoal"] .shell-links > * { flex: 1 1 0; min-width: 0; }
   html[data-design="charcoal"] .shell-foot { margin: 0; padding: 0; border: 0; flex-direction: row; }
-  html[data-design="charcoal"] #shell-nav button { flex-direction: column; justify-content: center; gap: 4px; padding: 6px 2px; font-size: 0.64rem; text-align: center; }
+  html[data-design="charcoal"] #shell-nav button { flex-direction: column; justify-content: center; gap: 4px; padding: 6px 2px; font-size: 0.66rem; text-align: center; min-width: 0; }
+  html[data-design="charcoal"] #shell-nav button span, html[data-design="charcoal"] #shell-nav button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   html[data-design="charcoal"] #shell-nav button.on::before { left: 24%; right: 24%; top: -6px; bottom: auto; width: auto; height: 2px; border-radius: 0 0 2px 2px; }
   html[data-design="charcoal"] #shell-nav .inbox-badge { position: absolute; top: 2px; right: 14%; margin: 0; }
-  html[data-design="charcoal"] #panel-wrapper, html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { padding: 24px 18px; border-radius: 20px; }
-  html[data-design="charcoal"] .brand-header h1 { font-size: 1.55rem; }
+  html[data-design="charcoal"] body.has-shell #panel-wrapper, html[data-design="charcoal"] body.has-shell #panel-wrapper.layout-mode { max-width: 720px; }
+  html[data-design="charcoal"] #panel-wrapper, html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { padding: 28px 24px; border-radius: 22px; }
+  html[data-design="charcoal"] .brand-header h1 { font-size: 1.6rem; }
 }
+@media (max-width: 520px) {
+  html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding-top: 12px; padding-left: calc(10px + env(safe-area-inset-left)); padding-right: calc(10px + env(safe-area-inset-right)); }
+  html[data-design="charcoal"] #panel-wrapper, html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { padding: 22px 16px; border-radius: 20px; }
+  html[data-design="charcoal"] .brand-header { margin-bottom: 20px; }
+  html[data-design="charcoal"] .brand-header h1 { font-size: 1.45rem; }
+  html[data-design="charcoal"] .form-control, html[data-design="charcoal"] select, html[data-design="charcoal"] textarea, html[data-design="charcoal"] input { font-size: 16px; }
+  html[data-design="charcoal"] .btn-glass { min-height: 48px; }
+  html[data-design="charcoal"] .page-nav, html[data-design="charcoal"] .wz-nav { grid-template-columns: 1fr; }
+  html[data-design="charcoal"] .modal-card { width: calc(100vw - 24px); max-width: none; max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 20px; }
+}
+@media (max-width: 420px) {
+  html[data-design="charcoal"] #shell-nav button, html[data-design="charcoal"] #shell-nav button span { white-space: normal; line-height: 1.1; overflow: visible; text-overflow: clip; }
+  html[data-design="charcoal"] #shell-nav button { font-size: 0.62rem; }
+}
+@media (max-width: 360px) {
+  html[data-design="charcoal"] #shell-nav button { font-size: 0.58rem; }
+  html[data-design="charcoal"] #shell-nav i { font-size: 0.82rem; }
+  html[data-design="charcoal"] #panel-wrapper, html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { padding: 18px 12px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  html[data-design="charcoal"] #shell-nav { height: calc(58px + env(safe-area-inset-bottom)); }
+  html[data-design="charcoal"] #shell-nav i { display: none; }
+}
+/* nothing may push the page sideways */
+html[data-design="charcoal"] body { overflow-x: hidden; }
+html[data-design="charcoal"] #panel-wrapper { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+html[data-design="charcoal"] #panel-wrapper :is(img, video, canvas, svg, table, pre) { max-width: 100%; }
+html[data-design="charcoal"] #panel-wrapper pre { overflow-x: auto; }
+
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   html[data-design="charcoal"]:root { --panel-bg: #25262b; --discord-sidebar: #141517; --card-bg: #2c2d33; --input-bg: #17181b; }
   html[data-design="charcoal"] .modal-card, html[data-design="charcoal"] #live-lock .box, html[data-design="charcoal"] .own-toast { background: #2a2b30; }
