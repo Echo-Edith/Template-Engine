@@ -16,6 +16,10 @@ from cogs.features import (
     build_ticket_panel_embed,
     is_free_mode,
     set_free_mode,
+    is_payment_exempt,
+    add_payment_exempt,
+    remove_payment_exempt,
+    list_payment_exempt,
     user_has_premium,
     SITE_THEMES,
     WEBSITE_URL,
@@ -155,8 +159,9 @@ PUBLIC_COMMANDS = {
     "afk", "info", "redeem", "promo", "shop", "daily", "settings",
 }
 ADMIN_COMMANDS = {
-    "groupcheck", "nick", "role", "send", "mod", "channel", "cases", "giveaway", "greeting", "messagelog", "backup", "analyze", "ticket",
+    "groupcheck", "nick", "role", "send", "mod", "channel", "cases", "giveaway", "greeting", "messagelog", "backup", "ticket",
 }
+PREMIUM_COMMANDS = {"analyze", "permcheck"}  # TE Premium members (and the owner)
 
 
 # -------------------------------------------------------------
@@ -1528,6 +1533,20 @@ class CommandsCog(commands.Cog):
         # Public commands: anyone can use these
         if root_name in PUBLIC_COMMANDS:
             return True
+
+        # Premium commands: TE Premium members only (the owner and main staff already passed above)
+        if root_name in PREMIUM_COMMANDS:
+            if user_has_premium(str(interaction.user.id)):
+                return True
+            denied = embed_err("TE Premium Only", "This command is only for **TE Premium** members.")
+            try:
+                if interaction.response.is_done():
+                    await interaction.followup.send(embed=denied, ephemeral=True)
+                else:
+                    await interaction.response.send_message(embed=denied, ephemeral=True)
+            except Exception as e:
+                print(f"[Premium Check Error] {e}")
+            return False
 
         # Admin commands: server Administrator permission required
         if root_name in ADMIN_COMMANDS:
@@ -3232,6 +3251,66 @@ class CommandsCog(commands.Cog):
         if not saved:
             embed.add_field(name="Warning", value="It could not be saved to the database, so the website may not show the change.", inline=False)
         await interaction.followup.send(embed=embed, ephemeral=True)
+
+    # =============================================================
+    # PAYMENT EXEMPT: /exempt add, remove, list (bot owner only)
+    # Exempt people build for free, even while payment is on.
+    # =============================================================
+    exempt_group = app_commands.Group(name="exempt", description="Let someone build for free even when payment is on (owner only).")
+
+    @staticmethod
+    async def _exempt_owner_only(interaction: discord.Interaction) -> bool:
+        if interaction.user.id == BOT_OWNER_ID:
+            return True
+        await interaction.response.send_message(embed=embed_err("Permission Denied", "Only the bot owner can use this command."), ephemeral=True)
+        return False
+
+    @exempt_group.command(name="add", description="Let this person build for free, even when payment is on.")
+    @app_commands.describe(user="The person who should not have to pay.")
+    async def exempt_add(self, interaction: discord.Interaction, user: discord.User):
+        if not await self._exempt_owner_only(interaction):
+            return
+        await interaction.response.defer(ephemeral=True)
+        already = is_payment_exempt(user.id)
+        saved = add_payment_exempt(user.id, str(interaction.user.id))
+        embed = embed_ok(
+            "Already Exempt" if already else "Payment Exemption Added",
+            f"{user.mention} can build for free now, even when payment is on."
+        )
+        embed.add_field(name="Take It Away", value="`/exempt remove`", inline=False)
+        if not saved:
+            embed.add_field(name="Warning", value="It could not be saved to the database, so it may be lost when the bot restarts.", inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @exempt_group.command(name="remove", description="Make this person pay for builds again.")
+    @app_commands.describe(user="The person who should pay again.")
+    async def exempt_remove(self, interaction: discord.Interaction, user: discord.User):
+        if not await self._exempt_owner_only(interaction):
+            return
+        await interaction.response.defer(ephemeral=True)
+        was = is_payment_exempt(user.id)
+        saved = remove_payment_exempt(user.id, str(interaction.user.id))
+        if was:
+            embed = embed_ok("Payment Exemption Removed", f"{user.mention} has to pay for builds again.")
+        else:
+            embed = embed_info("Not Exempt", f"{user.mention} was not on the exempt list.", COLOR_GRAY)
+        if not saved:
+            embed.add_field(name="Warning", value="It could not be saved to the database, so it may come back when the bot restarts.", inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @exempt_group.command(name="list", description="Show everyone who builds for free.")
+    async def exempt_list(self, interaction: discord.Interaction):
+        if not await self._exempt_owner_only(interaction):
+            return
+        ids = list_payment_exempt()
+        if not ids:
+            await interaction.response.send_message(embed=embed_info("Payment Exempt", "Nobody is exempt right now.", COLOR_GRAY), ephemeral=True)
+            return
+        lines = "\n".join(f"<@{uid}> (`{uid}`)" for uid in ids)
+        if len(lines) > 3900:
+            lines = lines[:3900].rsplit("\n", 1)[0] + "\n..."
+        embed = embed_info(f"Payment Exempt ({len(ids)})", lines, COLOR_GOLD)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # =============================================================
     # WEBSITE THEME: /theme set, /theme view

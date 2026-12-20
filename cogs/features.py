@@ -1814,6 +1814,66 @@ def set_free_mode(on: bool, by: str = "") -> bool:
     return False
 
 
+# =====================================================================
+# PAYMENT EXEMPT (/exempt): these people build for free, even while payment is ON.
+# Saved in the same "settings" collection as free mode.
+# =====================================================================
+LOCAL_PAYMENT_EXEMPT: set = set()
+
+
+def list_payment_exempt() -> List[str]:
+    ids = set(LOCAL_PAYMENT_EXEMPT)
+    if db_settings is not None:
+        try:
+            doc = db_settings.find_one({"_id": "payment_exempt"}) or {}
+            ids = {str(x) for x in doc.get("users", [])}
+        except Exception as e:
+            print(f"[Payment Exempt Read Error] {e}")
+    return sorted(ids)
+
+
+def is_payment_exempt(user_id) -> bool:
+    return str(user_id) in set(list_payment_exempt())
+
+
+def add_payment_exempt(user_id, by: str = "") -> bool:
+    """Lets this user build without paying. Returns False if it could not be saved to the database."""
+    uid = str(user_id)
+    LOCAL_PAYMENT_EXEMPT.add(uid)
+    if db_settings is not None:
+        try:
+            db_settings.update_one(
+                {"_id": "payment_exempt"},
+                {"$addToSet": {"users": uid},
+                 "$set": {"changed_by": str(by), "changed_at": datetime.now(timezone.utc).timestamp()}},
+                upsert=True
+            )
+            return True
+        except Exception as e:
+            print(f"[Payment Exempt Save Error] {e}")
+            return False
+    return False
+
+
+def remove_payment_exempt(user_id, by: str = "") -> bool:
+    """Takes the exemption away again. Returns False if it could not be saved to the database."""
+    uid = str(user_id)
+    LOCAL_PAYMENT_EXEMPT.discard(uid)
+    if db_settings is not None:
+        try:
+            db_settings.update_one(
+                {"_id": "payment_exempt"},
+                {"$pull": {"users": uid},
+                 "$set": {"changed_by": str(by), "changed_at": datetime.now(timezone.utc).timestamp()}},
+                upsert=True
+            )
+            return True
+        except Exception as e:
+            print(f"[Payment Exempt Save Error] {e}")
+            return False
+    return False
+
+
 # -------------------------------------------------------------
 # FREE LIMITS: standard members get a small amount, TE Premium is unlimited.
 # 0 means "no limit". Days and weeks follow Tokyo time (JST).
@@ -4979,12 +5039,13 @@ class FeaturesCog(commands.Cog):
                 await self.send_limit_dm(submitting_user_id, limit, reset_unix)
                 return
 
-        if is_standard and not is_free_mode():
+        exempt = is_standard and is_payment_exempt(submitting_user_id)  # owner let this person build for free
+        if is_standard and not is_free_mode() and not exempt:
             set_build_status(build_id, submitting_user_id, "waiting_payment", "Open your Discord DMs and choose how to pay (points or TE Premium).")
             print(f"[Frontend Direct DM] Initiating direct DM with 5 retries to submitter {submitting_user_id} before logging...")
             await self.send_non_premium_verification_dm(submitting_user_id, target_guild_id, layout, guild.name, channel, build_id)
         else:
-            print(f"[Auto-Build] {'Free mode' if is_standard else 'Premium'} deployment for {guild.name} ({guild.id})")
+            print(f"[Auto-Build] {('Payment-exempt' if exempt else 'Free mode') if is_standard else 'Premium'} deployment for {guild.name} ({guild.id})")
             safety_backup = None
             if is_standard:
                 record_build(submitting_user_id)
