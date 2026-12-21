@@ -44,6 +44,8 @@ db_broadcasts = None
 db_backups = None
 db_shop = None
 db_tickets = None
+db_transcripts = None
+db_transcript_files = None
 db_owner_jobs = None
 db_import_requests = None
 db_shop_requests = None
@@ -76,6 +78,13 @@ if MONGO_URI:
         db_backups = db["backups"]
         db_shop = db["shop_items"]
         db_tickets = db["tickets"]
+        db_transcripts = db["ticket_transcripts"]
+        db_transcript_files = db["ticket_transcript_files"]
+        for _col in (db_transcripts, db_transcript_files):
+            try:
+                _col.create_index("expire_at", expireAfterSeconds=0)  # Mongo deletes old copies by itself
+            except Exception as _e:
+                print(f"[Transcript Index] {_e}")
         db_owner_jobs = db["owner_jobs"]
         db_import_requests = db["import_requests"]
         db_shop_requests = db["shop_requests"]
@@ -3200,11 +3209,23 @@ async def create_ticket(guild: discord.Guild, user: discord.abc.User, kind: str,
     return channel, ""
 
 
-async def build_transcript(channel: discord.TextChannel) -> Tuple[str, int]:
+TRANSCRIPT_DAYS = 180              # how long the online copy is kept (the .txt file in the log channel is kept for good)
+TRANSCRIPT_MAX_MESSAGES = 2500     # online copy only; the .txt file always has every message
+TRANSCRIPT_IMG_MAX = 1_500_000     # pictures people sent are copied (Discord links expire), up to this size each
+TRANSCRIPT_IMG_TOTAL = 6_000_000   # and this much per ticket
+TRANSCRIPT_IMG_COUNT = 30
+TRANSCRIPT_DOC_LIMIT = 12_000_000  # Mongo documents stop at 16 MB
+_TRANSCRIPT_NORMAL = {0, 19, 20, 23}  # default, reply, slash command, context menu
+_MENTION_IDS = re.compile(r"<@!?(\d{15,21})>|<@&(\d{15,21})>|<#(\d{15,21})>")
+
+
+async def collect_messages(channel: discord.TextChannel) -> List[discord.Message]:
+    return [m async for m in channel.history(limit=None, oldest_first=True)]
+
+
+def transcript_text(messages: List[discord.Message]) -> Tuple[str, int]:
     lines = []
-    count = 0
-    async for m in channel.history(limit=None, oldest_first=True):
-        count += 1
+    for m in messages:
         stamp = m.created_at.strftime("%Y-%m-%d %H:%M:%S UTC")
         text = m.content or ""
         for e in m.embeds:
@@ -3215,7 +3236,157 @@ async def build_transcript(channel: discord.TextChannel) -> Tuple[str, int]:
         for a in m.attachments:
             text += f"\n    [file] {a.filename}: {a.url}"
         lines.append(f"[{stamp}] {m.author} ({m.author.id}): {text}")
-    return "\n".join(lines) or "(no messages)", count
+    return "\n".join(lines) or "(no messages)", len(messages)
+
+
+async def build_transcript(channel: discord.TextChannel) -> Tuple[str, int]:
+    return transcript_text(await collect_messages(channel))
+
+
+def _safe_url(u) -> str:
+    u = str(u or "")
+    return u if u.lower().startswith(("https://", "http://")) else ""
+
+
+def _embed_data(e: discord.Embed) -> dict:
+    out = {"title": (e.title or "")[:256], "desc": (e.description or "")[:4096], "color": e.color.value if e.color else 0,
+           "url": _safe_url(e.url), "fields": [{"n": f.name[:256], "v": f.value[:1024], "i": bool(f.inline)} for f in e.fields[:25]]}
+    if e.footer and e.footer.text:
+        out["footer"] = e.footer.text[:2048]
+    if e.author and e.author.name:
+        out["author"] = e.author.name[:256]
+    if e.thumbnail and e.thumbnail.url:
+        out["thumb"] = _safe_url(e.thumbnail.url)
+    if e.image and e.image.url:
+        out["image"] = _safe_url(e.image.url)
+    return out
+
+
+def _button_rows(m: discord.Message) -> list:
+    rows = []
+    for row in getattr(m, "components", None) or []:
+        btns = []
+        for c in getattr(row, "children", None) or []:
+            if getattr(c, "type", None) == discord.ComponentType.button:
+                style = getattr(c, "style", None)
+                btns.append({"l": (c.label or "")[:80], "s": int(getattr(style, "value", 2)), "d": bool(c.disabled),
+                             "e": str(c.emoji) if getattr(c, "emoji", None) else ""})
+        if btns:
+            rows.append(btns)
+    return rows
+
+
+async def make_web_transcript(bot, channel: discord.TextChannel, ticket: dict, messages: List[discord.Message],
+                              closed_by: discord.abc.User, reason: str) -> Tuple[str, str]:
+    """Saves a copy that the website shows like the Discord channel. Returns (link, token), or ("", "") if it could not be saved."""
+    if db_transcripts is None or not WEBSITE_URL:
+        return "", ""
+    try:
+        return await asyncio.wait_for(_make_web_transcript(bot, channel, ticket, messages, closed_by, reason), timeout=90)
+    except Exception as e:
+        print(f"[Web Transcript Error] {e!r}")
+        return "", ""
+
+
+async def _make_web_transcript(bot, channel, ticket, messages, closed_by, reason) -> Tuple[str, str]:
+    import secrets
+    from bson.binary import Binary
+    guild = channel.guild
+    token = secrets.token_urlsafe(18)
+    truncated = len(messages) > TRANSCRIPT_MAX_MESSAGES
+    shown = messages[:TRANSCRIPT_MAX_MESSAGES]
+    files: List[dict] = []
+    img_total = 0
+    seen_ids = {"u": set(), "r": set(), "c": set()}
+    out = []
+    for m in shown:
+        a = m.author
+        color = a.color.value if isinstance(a, discord.Member) and a.color.value else 0
+        entry = {"id": str(m.id), "ts": m.created_at.timestamp(), "t": (m.content or "")[:4000],
+                 "au": {"id": str(a.id), "n": a.display_name[:80], "av": str(a.display_avatar.replace(size=64, static_format="png").url),
+                        "bot": bool(a.bot), "c": color}}
+        if m.type.value not in _TRANSCRIPT_NORMAL:
+            entry["sys"] = (getattr(m, "system_content", "") or "")[:300]
+        if m.edited_at:
+            entry["edited"] = True
+        ref = m.reference
+        if ref is not None:
+            r = ref.resolved if isinstance(ref.resolved, discord.Message) else None
+            if r is not None:
+                rc = r.author.color.value if isinstance(r.author, discord.Member) and r.author.color.value else 0
+                entry["reply"] = {"n": r.author.display_name[:80], "c": rc, "t": ((r.content or "").strip() or "Click to see attachment")[:120]}
+            else:
+                entry["reply"] = {"gone": True}
+        if m.embeds:
+            entry["embeds"] = [_embed_data(e) for e in m.embeds[:5]]
+        rows = _button_rows(m)
+        if rows:
+            entry["btns"] = rows
+        if m.reactions:
+            entry["rx"] = [{"e": str(r.emoji), "n": r.count} for r in m.reactions[:20]]
+        atts = []
+        for att in m.attachments[:10]:
+            item = {"name": att.filename[:120], "size": att.size}
+            ctype = (att.content_type or "").split(";")[0].lower()
+            if ctype in ("image/png", "image/jpeg", "image/gif", "image/webp") and att.size <= TRANSCRIPT_IMG_MAX \
+                    and img_total + att.size <= TRANSCRIPT_IMG_TOTAL and len(files) < TRANSCRIPT_IMG_COUNT:
+                try:
+                    data = await asyncio.wait_for(att.read(), timeout=10)
+                    files.append({"idx": len(files), "mime": ctype, "data": data})
+                    img_total += len(data)
+                    item["img"] = files[-1]["idx"]
+                except Exception as e:
+                    print(f"[Web Transcript Image] {e!r}")
+            atts.append(item)
+        if atts:
+            entry["files"] = atts
+        out.append(entry)
+        texts = [entry["t"]] + [x for e in m.embeds for x in ([e.title, e.description, e.footer.text if e.footer else None] + [f.value for f in e.fields] + [f.name for f in e.fields])]
+        for text in texts:
+            for u, r_, c_ in _MENTION_IDS.findall(text or ""):
+                if u: seen_ids["u"].add(int(u))
+                if r_: seen_ids["r"].add(int(r_))
+                if c_: seen_ids["c"].add(int(c_))
+        for u in m.mentions:
+            seen_ids["u"].add(u.id)
+
+    names = {"u": {}, "r": {}, "c": {}}
+    for uid in seen_ids["u"]:
+        mem = guild.get_member(uid) or bot.get_user(uid)
+        names["u"][str(uid)] = (mem.display_name if mem else "unknown-user")[:80]
+    for rid in seen_ids["r"]:
+        role = guild.get_role(rid)
+        names["r"][str(rid)] = [role.name[:80], role.color.value] if role else ["deleted-role", 0]
+    for cid in seen_ids["c"]:
+        ch = guild.get_channel(cid)
+        names["c"][str(cid)] = ch.name[:90] if ch else "deleted-channel"
+
+    now = datetime.now(timezone.utc)
+    doc = {"_id": token, "v": 1, "guild": {"id": str(guild.id), "name": guild.name[:100], "icon": str(guild.icon.replace(size=64, static_format="png").url) if guild.icon else ""},
+           "channel": {"name": channel.name, "topic": (channel.topic or "")[:300]},
+           "ticket": {"id": int(ticket["ticket_id"]), "subject": str(ticket.get("subject", ""))[:200]},
+           "closed_by": {"id": str(closed_by.id), "n": getattr(closed_by, "display_name", str(closed_by))[:80]},
+           "reason": reason, "closed": now.timestamp(), "count": len(messages), "truncated": truncated, "msgs": out, "names": names,
+           "expire_at": now + timedelta(days=TRANSCRIPT_DAYS)}
+    while len(json.dumps(doc, default=str)) > TRANSCRIPT_DOC_LIMIT and len(doc["msgs"]) > 50:  # very rare: keep the start of the conversation
+        doc["msgs"] = doc["msgs"][: len(doc["msgs"]) // 2]
+        doc["truncated"] = True
+
+    def save():
+        if files:
+            db_transcript_files.insert_many([{"_id": f"{token}:{f['idx']}", "token": token, "mime": f["mime"], "data": Binary(f["data"]), "expire_at": doc["expire_at"]} for f in files])
+        db_transcripts.insert_one(doc)
+    await asyncio.to_thread(save)
+    return f"{WEBSITE_URL.rstrip('/')}/t/{token}", token
+
+
+async def delete_web_transcript(token: str):
+    if not token or db_transcripts is None:
+        return
+    try:
+        await asyncio.to_thread(lambda: (db_transcripts.delete_one({"_id": token}), db_transcript_files.delete_many({"token": token})))
+    except Exception as e:
+        print(f"[Web Transcript Cleanup] {e!r}")
 
 
 async def close_ticket(bot: commands.Bot, channel: discord.TextChannel, closed_by: discord.abc.User, reason: str = "") -> bool:
@@ -3226,7 +3397,9 @@ async def close_ticket(bot: commands.Bot, channel: discord.TextChannel, closed_b
     reason = (reason or "").strip()[:300]
     guild = channel.guild
     cfg = ticket_cfg(guild.id)
-    text, count = await build_transcript(channel)
+    messages = await collect_messages(channel)
+    text, count = transcript_text(messages)
+    web_url, web_token = await make_web_transcript(bot, channel, ticket, messages, closed_by, reason)
     filename = f"transcript-{ticket['ticket_id']:04d}.txt"
     claimed = ticket.get("claimed_by")
     header = (f"Ticket #{ticket['ticket_id']:04d} | {TICKET_KINDS.get(ticket['kind'], ticket['kind'])}\n"
@@ -3248,6 +3421,8 @@ async def close_ticket(bot: commands.Bot, channel: discord.TextChannel, closed_b
     ]
     if claimed:
         log_items.append(("Claimed By", f"<@{claimed}>"))
+    if web_url:
+        log_items.append(("Transcript", f"[Read it online]({web_url})"))
     if reason:
         log_items.append(("Reason", reason))
     embed = build_log_embed(f"Ticket #{ticket['ticket_id']:04d} Closed", COLOR_GRAY, log_items)  # used for the DM copy
@@ -3269,6 +3444,7 @@ async def close_ticket(bot: commands.Bot, channel: discord.TextChannel, closed_b
         pass
 
     if not delivered:
+        await delete_web_transcript(web_token)  # nobody got the link, so do not keep the copy
         return False  # keep the channel so the transcript is not lost
     ticket["status"] = "closed"
     ticket["closed_by"] = closed_by.id

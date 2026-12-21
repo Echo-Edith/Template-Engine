@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Ticket {{ '%04d' % data.ticket.id }} transcript</title>
+<style>
+:root {
+  --bg: #313338; --bg2: #2b2d31; --bg3: #1e1f22; --hover: #2e3035; --text: #dbdee1; --name: #f2f3f5; --muted: #949ba4;
+  --link: #00a8fc; --line: #3f4147; --blurple: #5865f2; --mention-bg: rgba(88,101,242,.3); --mention: #c9cdfb;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
+body { font-family: "gg sans", "Noto Sans", "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.375; display: flex; flex-direction: column; height: 100dvh; }
+a { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
+header.top { flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 48px; border-bottom: 1px solid #26272b; box-shadow: 0 1px 0 rgba(4,4,5,.04), 0 1.5px 0 rgba(6,6,7,.05); background: var(--bg); min-width: 0; }
+header.top .gicon { width: 28px; height: 28px; border-radius: 50%; background: var(--blurple); color: #fff; font-weight: 700; font-size: 13px; display: grid; place-items: center; flex: none; overflow: hidden; }
+header.top .gicon img { width: 100%; height: 100%; display: block; }
+header.top .hash { color: var(--muted); font-size: 24px; line-height: 1; flex: none; }
+header.top .cname { color: var(--name); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+header.top .sep { width: 1px; height: 24px; background: #4e5058; flex: none; }
+header.top .topic { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+header.top .gname { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32%; }
+#scroller { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 24px; scrollbar-color: #1a1b1e #2b2d31; }
+#scroller::-webkit-scrollbar { width: 14px; } #scroller::-webkit-scrollbar-track { background: #2b2d31; }
+#scroller::-webkit-scrollbar-thumb { background: #1a1b1e; border: 3px solid #2b2d31; border-radius: 8px; }
+.start { padding: 16px 16px 8px; }
+.start .big { width: 68px; height: 68px; border-radius: 50%; background: #41434a; color: #fff; font-size: 42px; display: grid; place-items: center; margin-bottom: 8px; }
+.start h1 { margin: 0 0 4px; font-size: 32px; line-height: 1.2; color: var(--name); font-weight: 700; overflow-wrap: anywhere; }
+.start p { margin: 0; color: var(--muted); font-size: 15px; }
+.divider { display: flex; align-items: center; gap: 8px; margin: 18px 16px 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.msg { position: relative; padding: 2px 48px 2px 72px; min-height: 22px; }
+.msg:hover { background: var(--hover); }
+.msg.first { margin-top: 17px; padding-top: 2px; }
+.msg .av { position: absolute; left: 16px; top: 4px; width: 40px; height: 40px; border-radius: 50%; background: var(--blurple); color: #fff; display: grid; place-items: center; font-weight: 700; overflow: hidden; }
+.msg .av img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.msg .gutter { position: absolute; left: 0; width: 56px; text-align: right; top: 4px; font-size: 11px; color: var(--muted); visibility: hidden; padding-right: 4px; line-height: 22px; }
+.msg:hover .gutter { visibility: visible; }
+.msg .head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; line-height: 22px; }
+.msg .who { color: var(--name); font-weight: 500; font-size: 16px; overflow-wrap: anywhere; }
+.msg .who:hover { text-decoration: underline; }
+.tag { background: var(--blurple); color: #fff; font-size: 10px; font-weight: 600; line-height: 15px; padding: 0 4px; border-radius: 3px; text-transform: uppercase; align-self: center; }
+.msg .when { color: var(--muted); font-size: 12px; }
+.msg .body { overflow-wrap: anywhere; white-space: normal; }
+.msg .edited { color: var(--muted); font-size: 10px; margin-left: 4px; }
+.reply { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: 14px; color: var(--muted); position: relative; min-width: 0; }
+.reply::before { content: ""; position: absolute; left: -54px; top: 50%; width: 33px; height: 11px; border-left: 2px solid #4e5058; border-top: 2px solid #4e5058; border-top-left-radius: 6px; margin-top: -2px; }
+.reply b { color: #b5bac1; font-weight: 500; flex: none; }
+.reply span.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sysline { padding: 2px 48px 2px 72px; color: var(--muted); font-size: 15px; font-style: italic; position: relative; }
+.sysline::before { content: "\2192"; position: absolute; left: 36px; color: #3ba55d; font-style: normal; }
+code { background: var(--bg3); border-radius: 4px; padding: 0 .2em; font-family: Consolas, "Andale Mono WT", "Andale Mono", "Lucida Console", Monaco, monospace; font-size: .875em; }
+pre { margin: 6px 0 0; background: #2b2d31; border: 1px solid #1e1f22; border-radius: 4px; padding: 7px 9px; max-width: 100%; overflow-x: auto; }
+pre code { background: none; padding: 0; font-size: .875rem; white-space: pre; }
+blockquote { margin: 0; padding: 0 8px 0 12px; border-left: 4px solid #4e5058; border-radius: 2px; }
+h1.mdh, h2.mdh, h3.mdh { margin: 8px 0 2px; color: var(--name); font-weight: 700; line-height: 1.2; }
+h1.mdh { font-size: 1.5em; } h2.mdh { font-size: 1.25em; } h3.mdh { font-size: 1.1em; }
+.mention { background: var(--mention-bg); color: var(--mention); border-radius: 3px; padding: 0 2px; font-weight: 500; }
+.spoiler { background: #1e1f22; color: transparent; border-radius: 3px; cursor: pointer; } .spoiler.on { background: rgba(255,255,255,.1); color: inherit; }
+img.emoji { width: 22px; height: 22px; vertical-align: -5px; object-fit: contain; }
+.only-emoji img.emoji { width: 48px; height: 48px; vertical-align: middle; }
+.embed { display: grid; max-width: 520px; margin-top: 6px; background: var(--bg2); border: 1px solid #26272b; border-left: 4px solid #1e1f22; border-radius: 4px; padding: 8px 16px 16px 12px; gap: 4px; }
+.embed .eauthor { font-size: 14px; font-weight: 600; color: var(--name); margin-top: 8px; }
+.embed .etitle { font-size: 16px; font-weight: 600; color: var(--name); margin-top: 8px; overflow-wrap: anywhere; }
+.embed .edesc { font-size: 14px; margin-top: 8px; overflow-wrap: anywhere; }
+.embed .efields { display: grid; grid-template-columns: repeat(12, 1fr); gap: 8px; margin-top: 8px; }
+.embed .ef { grid-column: 1 / 13; min-width: 0; } .embed .ef.i { grid-column: span 4; }
+.embed .ef .n { font-size: 14px; font-weight: 600; color: var(--name); margin-bottom: 2px; overflow-wrap: anywhere; }
+.embed .ef .v { font-size: 14px; overflow-wrap: anywhere; }
+.embed .efoot { font-size: 12px; color: var(--muted); margin-top: 8px; }
+.embed img.eimg { max-width: 100%; border-radius: 4px; margin-top: 16px; }
+.embed img.ethumb { justify-self: end; width: 80px; max-height: 80px; border-radius: 4px; object-fit: cover; grid-row: 1; grid-column: 2; margin-top: 8px; }
+.embed.hasthumb { grid-template-columns: 1fr auto; } .embed.hasthumb > *:not(.ethumb) { grid-column: 1; } .embed.hasthumb .ethumb { grid-row: 1 / span 3; }
+.btnrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.cbtn { display: inline-flex; align-items: center; gap: 6px; padding: 2px 16px; min-height: 32px; border-radius: 3px; font-size: 14px; font-weight: 500; color: #fff; background: #4e5058; cursor: default; user-select: none; }
+.cbtn.s1 { background: var(--blurple); } .cbtn.s2 { background: #4e5058; } .cbtn.s3 { background: #248046; } .cbtn.s4 { background: #da373c; } .cbtn.s5 { background: #4e5058; }
+.cbtn.d { opacity: .5; }
+.files { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; align-items: flex-start; }
+.files img.pic { max-width: min(400px, 100%); max-height: 350px; border-radius: 4px; display: block; background: #1e1f22; }
+.chip { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--bg2); border: 1px solid #26272b; border-radius: 4px; max-width: 432px; min-width: 0; }
+.chip .ic { width: 28px; height: 36px; border-radius: 3px; background: #4e5058; flex: none; position: relative; }
+.chip .nm { color: var(--link); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip .sz { color: var(--muted); font-size: 12px; }
+.rx { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.rx span { display: inline-flex; align-items: center; gap: 6px; background: var(--bg2); border: 1px solid #26272b; border-radius: 8px; padding: 0 8px; height: 24px; font-size: 14px; color: #b5bac1; }
+.rx img.emoji { width: 16px; height: 16px; vertical-align: 0; }
+.end { margin: 28px 16px 0; padding: 14px 16px; background: var(--bg2); border-radius: 6px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.end b { color: var(--name); font-weight: 600; }
+@media (max-width: 600px) {
+  header.top .topic, header.top .sep { display: none; }
+  .msg { padding-right: 12px; padding-left: 64px; } .msg .av { left: 12px; width: 36px; height: 36px; } .msg .gutter { width: 48px; }
+  .sysline { padding-left: 64px; } .sysline::before { left: 30px; } .reply::before { left: -50px; width: 30px; }
+  .embed { max-width: 100%; } .embed .ef.i { grid-column: span 6; } .start h1 { font-size: 26px; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="gicon" id="gicon"></span>
+  <span class="hash">#</span><span class="cname" id="cname"></span>
+  <span class="sep"></span><span class="topic" id="topic"></span>
+  <span class="gname" id="gname"></span>
+</header>
+<div id="scroller"><div id="list"></div></div>
+<script id="td" type="application/json">{{ data|tojson }}</script>
+<script>
+(function () {
+'use strict';
+const D = JSON.parse(document.getElementById('td').textContent);
+const N = D.names || {u: {}, r: {}, c: {}};
+const TOKEN = D.token;
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
+const hex = n => '#' + (n >>> 0).toString(16).padStart(6, '0');
+const fmtTime = ts => new Date(ts * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+const dayKey = ts => { const d = new Date(ts * 1000); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
+function fmtFull(ts) {
+  const d = new Date(ts * 1000), now = new Date(), y = new Date(now.getTime() - 864e5);
+  const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (same(d, now)) return 'Today at ' + fmtTime(ts);
+  if (same(d, y)) return 'Yesterday at ' + fmtTime(ts);
+  return d.toLocaleDateString([], {year: 'numeric', month: '2-digit', day: '2-digit'}) + ' ' + fmtTime(ts);
+}
+const fmtDay = ts => new Date(ts * 1000).toLocaleDateString([], {year: 'numeric', month: 'long', day: 'numeric'});
+function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n > 1024 ? Math.round(n / 1024) + ' KB' : n + ' B'; }
+function stamp(ts, style) {
+  const d = new Date(ts * 1000), o = {t: {timeStyle: 'short'}, T: {timeStyle: 'medium'}, d: {dateStyle: 'short'}, D: {dateStyle: 'long'}, f: {dateStyle: 'long', timeStyle: 'short'}, F: {dateStyle: 'full', timeStyle: 'short'}}[style];
+  if (style === 'R') { const s = Math.round((d - Date.now()) / 1000), a = Math.abs(s), u = a < 60 ? [s, 'second'] : a < 3600 ? [s / 60, 'minute'] : a < 86400 ? [s / 3600, 'hour'] : [s / 86400, 'day']; return new Intl.RelativeTimeFormat([], {numeric: 'auto'}).format(Math.round(u[0]), u[1]); }
+  return d.toLocaleString([], o || {dateStyle: 'long', timeStyle: 'short'});
+}
+
+// Discord markdown. Everything is escaped first, then only the tags below are created.
+function md(text, big) {
+  const keep = []; const hold = h => { keep.push(h); return '\u0000' + (keep.length - 1) + '\u0000'; };
+  let t = String(text || '');
+  t = t.replace(/```(?:[a-zA-Z0-9+#_-]*\n)?([\s\S]*?)```/g, (m, c) => hold('<pre><code>' + esc(c.replace(/^\n+|\n+$/g, '')) + '</code></pre>'));
+  t = t.replace(/``([^`]+?)``|`([^`\n]+?)`/g, (m, a, b) => hold('<code>' + esc(a || b) + '</code>'));
+  t = esc(t);
+  t = t.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => hold('<a href="' + url + '" target="_blank" rel="noopener noreferrer nofollow">' + label + '</a>'));
+  t = t.replace(/&lt;@!?(\d+)&gt;/g, (m, id) => '<span class="mention">@' + esc(N.u[id] || 'unknown-user') + '</span>');
+  t = t.replace(/&lt;@&amp;(\d+)&gt;/g, (m, id) => { const r = N.r[id] || ['deleted-role', 0]; const c = r[1] ? 'color:' + hex(r[1]) + ';background:' + hex(r[1]) + '1f' : ''; return '<span class="mention" style="' + c + '">@' + esc(r[0]) + '</span>'; });
+  t = t.replace(/&lt;#(\d+)&gt;/g, (m, id) => '<span class="mention">#' + esc(N.c[id] || 'deleted-channel') + '</span>');
+  t = t.replace(/@(everyone|here)\b/g, '<span class="mention">@$1</span>');
+  t = t.replace(/&lt;(a?):(\w+):(\d+)&gt;/g, (m, an, name, id) => hold('<img class="emoji" alt=":' + name + ':" title=":' + name + ':" src="https://cdn.discordapp.com/emojis/' + id + '.' + (an ? 'gif' : 'webp') + '?size=48">'));
+  t = t.replace(/&lt;t:(\d+)(?::([tTdDfFR]))?&gt;/g, (m, ts, st) => '<span class="mention">' + esc(stamp(+ts, st || 'f')) + '</span>');
+  t = t.replace(/(^|\n)(#{1,3}) +([^\n]+)/g, (m, nl, h, body) => nl + '<h' + h.length + ' class="mdh">' + body + '</h' + h.length + '>');
+  t = t.replace(/(^|\n)(?:&gt;&gt;&gt; ([\s\S]*)|&gt; ([^\n]*))/g, (m, nl, multi, one) => nl + '<blockquote>' + (multi != null ? multi : one) + '</blockquote>');
+  t = t.replace(/\|\|([\s\S]+?)\|\|/g, '<span class="spoiler">$1</span>');
+  t = t.replace(/\*\*\*([^\n]+?)\*\*\*/g, '<b><i>$1</i></b>').replace(/\*\*([^\n]+?)\*\*/g, '<b>$1</b>').replace(/__([^\n]+?)__/g, '<u>$1</u>');
+  t = t.replace(/(^|[^*\w])\*([^*\n]+?)\*(?!\*)/g, '$1<i>$2</i>').replace(/(^|[^_\w])_([^_\n]+?)_(?![_\w])/g, '$1<i>$2</i>').replace(/~~([^\n]+?)~~/g, '<s>$1</s>');
+  t = t.replace(/https?:\/\/(?:(?!&lt;|&gt;)[^\s])+/g, u => { const m = u.match(/[.,!?;:)\]]+$/); const tail = m ? m[0] : ''; const url = tail ? u.slice(0, -tail.length) : u; return '<a href="' + url + '" target="_blank" rel="noopener noreferrer nofollow">' + url + '</a>' + tail; });
+  t = t.replace(/\n/g, '<br>').replace(/<\/(h[123]|blockquote|pre)><br>/g, '</$1>');
+  t = t.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[+i]);
+  return big ? '<span class="only-emoji">' + t + '</span>' : t;
+}
+const onlyEmoji = s => /^\s*(<a?:\w+:\d+>\s*){1,27}$/.test(s || '');
+
+function avatar(a) {
+  const u = safeUrl(a.av);
+  const fb = esc((a.n || '?').trim().charAt(0).toUpperCase());
+  return '<span class="av"' + (u ? '' : ' style="background:' + hex(([...a.id].reduce((x, c) => (x * 31 + c.charCodeAt(0)) >>> 0, 7)) % 0xffffff) + '"') + '>' +
+    (u ? '<img src="' + esc(u) + '" alt="" loading="lazy" data-fb="' + fb + '">' : fb) + '</span>';
+}
+function embedHtml(e) {
+  const thumb = safeUrl(e.thumb), image = safeUrl(e.image);
+  let h = '<div class="embed' + (thumb ? ' hasthumb' : '') + '" style="border-left-color:' + (e.color ? hex(e.color) : '#1e1f22') + '">';
+  if (e.author) h += '<div class="eauthor">' + esc(e.author) + '</div>';
+  if (e.title) h += '<div class="etitle">' + (safeUrl(e.url) ? '<a href="' + esc(e.url) + '" target="_blank" rel="noopener noreferrer nofollow">' + esc(e.title) + '</a>' : esc(e.title)) + '</div>';
+  if (e.desc) h += '<div class="edesc">' + md(e.desc) + '</div>';
+  if ((e.fields || []).length) h += '<div class="efields">' + e.fields.map(f => '<div class="ef' + (f.i ? ' i' : '') + '"><div class="n">' + md(f.n) + '</div><div class="v">' + md(f.v) + '</div></div>').join('') + '</div>';
+  if (image) h += '<img class="eimg" src="' + esc(image) + '" alt="" loading="lazy">';
+  if (thumb) h += '<img class="ethumb" src="' + esc(thumb) + '" alt="" loading="lazy">';
+  if (e.footer) h += '<div class="efoot">' + esc(e.footer) + '</div>';
+  return h + '</div>';
+}
+function emojiHtml(s) {
+  const m = /^<(a?):(\w+):(\d+)>$/.exec(s || '');
+  return m ? '<img class="emoji" alt=":' + esc(m[2]) + ':" src="https://cdn.discordapp.com/emojis/' + m[3] + '.' + (m[1] ? 'gif' : 'webp') + '?size=48">' : esc(s);
+}
+function bodyHtml(m) {
+  let h = '';
+  if (m.t) h += '<div class="body">' + md(m.t, onlyEmoji(m.t)) + (m.edited ? '<span class="edited">(edited)</span>' : '') + '</div>';
+  (m.files || []).forEach(f => {
+    if (f.img != null) h += '<div class="files"><a href="/t/' + encodeURIComponent(TOKEN) + '/f/' + f.img + '" target="_blank" rel="noopener"><img class="pic" src="/t/' + encodeURIComponent(TOKEN) + '/f/' + f.img + '" alt="' + esc(f.name) + '" loading="lazy"></a></div>';
+    else h += '<div class="files"><div class="chip"><span class="ic"></span><span><div class="nm">' + esc(f.name) + '</div><div class="sz">' + fmtSize(f.size) + '</div></span></div></div>';
+  });
+  (m.embeds || []).forEach(e => { h += embedHtml(e); });
+  (m.btns || []).forEach(row => { h += '<div class="btnrow">' + row.map(b => '<span class="cbtn s' + b.s + (b.d ? ' d' : '') + '">' + (b.e ? emojiHtml(b.e) : '') + esc(b.l) + '</span>').join('') + '</div>'; });
+  if ((m.rx || []).length) h += '<div class="rx">' + m.rx.map(r => '<span>' + emojiHtml(r.e) + ' ' + r.n + '</span>').join('') + '</div>';
+  return h;
+}
+
+document.getElementById('cname').textContent = D.channel.name;
+document.getElementById('topic').textContent = D.channel.topic || '';
+document.getElementById('gname').textContent = D.guild.name;
+const gi = document.getElementById('gicon');
+if (safeUrl(D.guild.icon)) { const im = new Image(); im.src = D.guild.icon; im.alt = ''; gi.appendChild(im); } else gi.textContent = (D.guild.name || '?').charAt(0).toUpperCase();
+document.title = 'Ticket ' + String(D.ticket.id).padStart(4, '0') + ' transcript | ' + D.guild.name;
+
+const out = [];
+out.push('<div class="start"><div class="big">#</div><h1>Welcome to #' + esc(D.channel.name) + '!</h1><p>This is the start of the #' + esc(D.channel.name) + ' channel.</p></div>');
+let prev = null, lastDay = '';
+for (const m of D.msgs) {
+  const dk = dayKey(m.ts);
+  if (dk !== lastDay) { out.push('<div class="divider"><span>' + esc(fmtDay(m.ts)) + '</span></div>'); lastDay = dk; prev = null; }
+  if (m.sys != null) { out.push('<div class="sysline"><b style="color:var(--name);font-weight:500;font-style:normal">' + esc(m.au.n) + '</b> ' + esc((m.sys || '').replace(m.au.n, '').trim() || 'did something') + ' <span class="when" style="font-size:12px">' + esc(fmtFull(m.ts)) + '</span></div>'); prev = null; continue; }
+  const compact = prev && prev.au.id === m.au.id && !m.reply && (m.ts - prev.ts) < 420 && prev.sys == null;
+  const color = m.au.c ? 'style="color:' + hex(m.au.c) + '"' : '';
+  let h = '<div class="msg ' + (compact ? 'compact' : 'first') + '" data-id="' + esc(m.id) + '">';
+  if (compact) h += '<span class="gutter">' + esc(fmtTime(m.ts)) + '</span>';
+  else {
+    h += avatar(m.au);
+    if (m.reply) h += m.reply.gone ? '<div class="reply"><span class="t"><i>Original message was deleted</i></span></div>' :
+      '<div class="reply"><b ' + (m.reply.c ? 'style="color:' + hex(m.reply.c) + '"' : '') + '>@' + esc(m.reply.n) + '</b><span class="t">' + md(m.reply.t).replace(/<br>/g, ' ') + '</span></div>';
+    h += '<div class="head"><span class="who" ' + color + '>' + esc(m.au.n) + '</span>' + (m.au.bot ? '<span class="tag">App</span>' : '') + '<span class="when">' + esc(fmtFull(m.ts)) + '</span></div>';
+  }
+  out.push(h + bodyHtml(m) + '</div>');
+  prev = m;
+}
+const closedAt = new Date(D.closed * 1000).toLocaleString([], {dateStyle: 'long', timeStyle: 'short'});
+out.push('<div class="end"><b>Ticket #' + String(D.ticket.id).padStart(4, '0') + ' closed</b> by ' + esc(D.closed_by.n) + ' on ' + esc(closedAt) + '.' +
+  (D.reason ? '<br>Reason: ' + esc(D.reason) : '') + (D.truncated ? '<br>This page shows the first ' + D.msgs.length + ' of ' + D.count + ' messages. The full text file is in the log channel.' : '') + '</div>');
+document.getElementById('list').innerHTML = out.join('');
+document.querySelectorAll('.av img').forEach(im => im.addEventListener('error', () => { const s = document.createElement('span'); s.textContent = im.dataset.fb || '?'; im.replaceWith(s); }));
+document.querySelectorAll('.spoiler').forEach(sp => sp.addEventListener('click', () => sp.classList.toggle('on')));
+})();
+</script>
+</body>
+</html>

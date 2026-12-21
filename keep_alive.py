@@ -64,6 +64,8 @@ db_sec_log = None
 db_sec_blocks = None
 db_sec_alerts = None
 db_owner_jobs = None
+db_transcripts = None
+db_transcript_files = None
 LOCAL_WEB_USERS = {}
 LOCAL_INBOX = []
 LOCAL_DESIGNS = []  # used only when there is no database
@@ -77,6 +79,8 @@ if MONGO_URI:
             db = mongo_client.get_database("static_studio_db")
         db_premium = db["premium_users"]
         db_users = db["persistent_users"]
+        db_transcripts = db["ticket_transcripts"]
+        db_transcript_files = db["ticket_transcript_files"]
         db_settings = db["settings"]
         brand.configure(db_settings, auto=True)      # the website reads the brand from the database (cached for 5 seconds)
         db_designs = db["web_designs"]
@@ -1241,6 +1245,52 @@ def _owner_user_info(uid: str) -> dict:
 
 
 # =====================================================================
+# TICKET TRANSCRIPTS: the page the bot links to when a ticket closes. Looks like the Discord channel.
+# The link contains a random secret, so only people who were given the link can open it. There is no
+# menu entry or list that points to these pages.
+# =====================================================================
+_TRANSCRIPT_TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
+_TRANSCRIPT_HEADERS = {
+    "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "private, max-age=300", "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "default-src 'none'; img-src https: 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+}
+_TRANSCRIPT_MISSING = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Transcript not found</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#313338;color:#dbdee1;font:16px system-ui,sans-serif;text-align:center;padding:24px">
+<div><h1 style="margin:0 0 8px;font-size:24px;color:#f2f3f5">Transcript not found</h1><p style="margin:0;color:#949ba4;max-width:420px">This link is wrong, or the transcript was deleted. Online copies are kept for 180 days. The full text file stays in your server's log channel.</p></div>"""
+
+
+@app.route("/t/<token>")
+def ticket_transcript(token):
+    doc = None
+    if _TRANSCRIPT_TOKEN.match(token) and db_transcripts is not None:
+        try:
+            doc = db_transcripts.find_one({"_id": token}, {"expire_at": 0})
+        except Exception as e:
+            print(f"[Transcript Read Error] {e}")
+    if not doc:
+        return _TRANSCRIPT_MISSING, 404, {"Content-Type": "text/html; charset=utf-8", **_TRANSCRIPT_HEADERS}
+    data = {k: v for k, v in doc.items() if k != "_id"}
+    data["token"] = token
+    return render_template("transcript.html", data=data), 200, {"Content-Type": "text/html; charset=utf-8", **_TRANSCRIPT_HEADERS}
+
+
+@app.route("/t/<token>/f/<int:n>")
+def ticket_transcript_file(token, n):
+    """A picture somebody sent in the ticket. Discord links expire, so the bot saved a copy."""
+    doc = None
+    if _TRANSCRIPT_TOKEN.match(token) and 0 <= n < 100 and db_transcript_files is not None:
+        try:
+            doc = db_transcript_files.find_one({"_id": f"{token}:{n}"})
+        except Exception as e:
+            print(f"[Transcript File Error] {e}")
+    if not doc or doc.get("mime") not in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+        return "Not found", 404, {"Content-Type": "text/plain", **_TRANSCRIPT_HEADERS}
+    headers = {**_TRANSCRIPT_HEADERS, "Content-Type": doc["mime"], "Cache-Control": "private, max-age=86400", "Content-Security-Policy": "default-src 'none'; sandbox"}
+    return bytes(doc["data"]), 200, headers
+
+
+# =====================================================================
 # TICKET DASHBOARD (for server admins and owners, not only the bot owner)
 # The website never touches Discord for this. It queues a job, the bot does the work and checks AGAIN
 # that the person is an Administrator (or the owner) of that server.
@@ -2196,7 +2246,7 @@ _BRAND_JSON_KEYS = ("error", "message", "note", "description", "text", "reward",
 def brand_after(resp):
     """Shows the current brand everywhere: every page and every text the website sends goes through brand.apply()."""
     try:
-        if resp.direct_passthrough or resp.status_code in (204, 304) or request.path.startswith("/api/owner/brand") or brand.get() == brand.DEFAULT:
+        if resp.direct_passthrough or resp.status_code in (204, 304) or request.path.startswith(("/api/owner/brand", "/t/")) or brand.get() == brand.DEFAULT:
             return resp
         if resp.mimetype == "text/html":
             resp.set_data(brand.apply(resp.get_data(as_text=True)))
