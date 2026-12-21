@@ -1155,11 +1155,21 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 .td-chk input { width:auto; flex:none; }
 .td-hint { font-size:0.75rem; color:var(--text-sub); margin-top:4px; line-height:1.4; }
 .td-warn { font-size:0.78rem; color:var(--accent-gold, #d9b45a); margin-top:8px; }
+.td-tabs { display:flex; gap:8px; margin:0 0 14px; flex-wrap:wrap; }
+.td-tab { width:auto !important; padding:10px 16px !important; }
+.td-tab.on { outline: 2px solid var(--accent-purple); outline-offset: 2px; }
+.td-tab:not(.on) { opacity: .8; }
+.td-roles { display:flex; flex-direction:column; gap:2px; max-height:340px; overflow-y:auto; padding-right:4px; }
+.td-role { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; padding:6px 4px; border-bottom:1px solid var(--glass-inner-border); font-size:0.85rem; }
+.td-role label { display:flex; align-items:center; gap:8px; cursor:pointer; flex:1 1 160px; min-width:0; }
+.td-role input[type=checkbox] { width:auto; flex:none; }
+.td-role.off { opacity:.55; } .td-role small { color:var(--text-sub); font-size:0.72rem; flex:1 1 100%; }
+.td-x { display:flex; gap:8px; flex:1 1 220px; } .td-x .form-control { margin:0 !important; padding:8px 10px; font-size:0.8rem; } .td-x .form-control:last-child { max-width:90px; }
 .td-panels div { padding:6px 0; border-bottom:1px solid var(--glass-inner-border); font-size:0.82rem; }
 </style>
 <div class="brand-header">
-<h1>Ticket dashboard</h1>
-<p>Set up tickets for a server you manage. You need the Administrator permission, or to own the server.</p>
+<h1>Server dashboard</h1>
+<p>Set up tickets, welcome messages and roles for a server you manage. You need the Administrator permission, or to own the server.</p>
 </div>
 
 <div class="editor-card">
@@ -1172,6 +1182,8 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <div class="td-chips" id="td-chips"></div>
 <div class="td-msg" id="td-msg" role="status"></div>
 </div>
+
+<div class="td-tabs" id="td-tabs" style="display:none;"><button type="button" class="btn-glass btn-secondary-link td-tab on" data-tab="tickets" onclick="tdTab('tickets')">Tickets</button><button type="button" class="btn-glass btn-secondary-link td-tab" data-tab="welcome" onclick="tdTab('welcome')">Welcome and roles</button></div>
 
 <div id="td-setup" style="display:none;">
 <div class="editor-card">
@@ -1209,6 +1221,49 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 
 <button class="btn-glass" id="td-apply-btn" onclick="tdApply()"><i class="fa-solid fa-ticket"></i> Set up tickets</button>
 <div class="td-msg" id="td-apply-msg" role="status"></div>
+</div>
+
+<div id="td-wr" style="display:none;">
+<div class="editor-card">
+<div class="label-heading">Welcome and goodbye messages</div>
+<label class="td-chk"><input type="checkbox" id="td-j-on" onchange="tdWrSync()"> Send a message when someone joins</label>
+<div id="td-j-box">
+<div id="td-pick-wj"></div>
+<div class="td-field"><label for="td-j-msg">Message</label><textarea class="form-control" id="td-j-msg" rows="3" maxlength="1500"></textarea>
+<div class="td-hint">You can use {user}, {username}, {server}, {count} and {id}.</div></div>
+</div>
+<label class="td-chk"><input type="checkbox" id="td-l-on" onchange="tdWrSync()"> Send a message when someone leaves</label>
+<div id="td-l-box">
+<div id="td-pick-wl"></div>
+<div class="td-field"><label for="td-l-msg">Message</label><textarea class="form-control" id="td-l-msg" rows="2" maxlength="1500"></textarea></div>
+</div>
+<div class="td-field"><label for="td-dm">Private message to each new member (optional)</label>
+<textarea class="form-control" id="td-dm" rows="2" maxlength="1000" placeholder="Welcome to {server}! Start in the rules channel."></textarea>
+<div class="td-hint">Leave it empty to turn it off. Members who block private messages will not get it.</div></div>
+</div>
+
+<div class="editor-card">
+<div class="label-heading">Roles for new members</div>
+<div class="td-hint" style="margin:0 0 8px;">Everyone who joins gets the roles you tick. Roles with staff permissions, and roles above the bot, are greyed out on purpose.</div>
+<div class="td-roles" id="td-auto-list"></div>
+</div>
+
+<div class="editor-card">
+<div class="label-heading">Role buttons and verify button</div>
+<div id="td-rp-existing"></div>
+<label class="td-chk"><input type="checkbox" id="td-rp-on" onchange="tdWrSync()"> Post a new message with buttons</label>
+<div id="td-rp-box" style="display:none;">
+<div class="td-field"><label for="td-rp-mode">Type</label>
+<select class="form-control" id="td-rp-mode" onchange="tdWrSync()"><option value="toggle">Role buttons: members pick their own roles</option><option value="verify">Verify button: gives one role, for example Member</option></select></div>
+<div class="td-field"><label for="td-rp-title">Title</label><input type="text" class="form-control" id="td-rp-title" maxlength="250" value="Pick your roles"></div>
+<div class="td-field"><label for="td-rp-desc">Text (optional)</label><textarea class="form-control" id="td-rp-desc" rows="2" maxlength="2000"></textarea></div>
+<div id="td-pick-rpc"></div>
+<div class="td-field"><label id="td-rp-roles-label">Roles (one button each)</label><div class="td-roles" id="td-rp-list"></div></div>
+</div>
+</div>
+
+<button class="btn-glass" id="td-wr-btn" onclick="tdSaveWr()"><i class="fa-solid fa-floppy-disk"></i> Save welcome and roles</button>
+<div class="td-msg" id="td-wr-msg" role="status"></div>
 </div>
 
 <button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> Back</button>
@@ -2475,7 +2530,6 @@ function tdRead(key, isChannel) {
 function tdPanelToggle() { document.getElementById('td-panel-box').style.display = document.getElementById('td-panel-on').checked ? '' : 'none'; }
 function tdRender() {
     const s = TD.scan, c = s.config || {};
-    document.getElementById('td-setup').style.display = '';
     tdPicker('cat', 'Ticket category (new ticket channels are created here)', s.categories, c.category_id, i => i.name, false, 'Tickets');
     tdPicker('role', 'Staff role (can see and close tickets)', s.roles, c.staff_role_id, i => '@' + i.name, false, 'Ticket staff');
     tdPicker('log', 'Transcript channel (closed tickets are saved here)', s.channels, c.log_channel_id,
@@ -2490,6 +2544,8 @@ function tdRender() {
     if (!s.bot.manage_channels) warn.push('Give the bot the Manage Channels permission so it can create channels and open tickets.');
     if (!s.bot.manage_roles) warn.push('Give the bot the Manage Roles permission if you want it to create the staff role.');
     const w = document.getElementById('td-botwarn'); w.textContent = warn.join(' '); w.style.display = warn.length ? '' : 'none';
+    tdRenderWr();
+    tdTab(TD.tab || 'tickets');
     document.getElementById('td-panels').innerHTML = (c.panels || []).length
         ? '<div class="label-heading" style="margin-top:14px;">Panels already posted</div>' + c.panels.map(p => '<div>' + escapeHtml(p.title || 'Need help?') + ' in #' + escapeHtml(((s.channels.find(x => x.id === p.channel_id) || {}).name) || 'deleted channel') + '</div>').join('') : '';
 }
@@ -2499,6 +2555,8 @@ async function tdScan(forced) {
     if (!gid) { tdMsg('Paste a server ID first.', 'err'); return; }
     TD.busy = true; TD.gid = gid;
     document.getElementById('td-setup').style.display = 'none';
+    document.getElementById('td-wr').style.display = 'none';
+    document.getElementById('td-tabs').style.display = 'none';
     document.getElementById('td-scan-btn').disabled = true;
     tdMsg('Scanning the server...');
     try {
@@ -2515,7 +2573,7 @@ async function tdScan(forced) {
         const r = await tdJson('/api/ticketdash/scan/' + gid);
         if (!r.ok) { tdMsg(r.j.error || 'Could not read the scan.', 'err'); return; }
         TD.scan = r.j.scan;
-        tdMsg('Scanned ' + TD.scan.guild.name + '. Choose where tickets go below.', 'ok');
+        tdMsg('Scanned ' + TD.scan.guild.name + '. Pick what to set up with the tabs below.', 'ok');
         tdMsg('', '', 'td-apply-msg');
         tdRender();
     } finally { TD.busy = false; document.getElementById('td-scan-btn').disabled = false; }
@@ -2539,6 +2597,80 @@ async function tdApply() {
         const job = await tdWait(q.j.id);
         if (job.status === 'done') { tdMsg(job.result, 'ok', 'td-apply-msg'); TD.busy = false; await tdScan(TD.gid); tdMsg(job.result, 'ok', 'td-apply-msg'); }
         else tdMsg(job.result || 'The setup failed.', 'err', 'td-apply-msg');
+    } finally { TD.busy = false; btn.disabled = false; }
+}
+
+// ---- Welcome and roles tab ----
+const tdHex = n => '#' + (n >>> 0).toString(16).padStart(6, '0');
+function tdTab(name) {
+    TD.tab = name;
+    document.getElementById('td-setup').style.display = name === 'tickets' && TD.scan ? '' : 'none';
+    document.getElementById('td-wr').style.display = name === 'welcome' && TD.scan ? '' : 'none';
+    document.querySelectorAll('#td-tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+}
+function tdRoleRows(cls, extras, selected) {
+    return TD.scan.roles.map(r => {
+        const off = !!r.problem;
+        return '<div class="td-role' + (off ? ' off' : '') + '"><label><input type="checkbox" class="' + cls + '" value="' + escapeHtml(r.id) + '"' + (off ? ' disabled' : '') +
+            (selected.includes(r.id) ? ' checked' : '') + ' onchange="tdWrSync()"> <span' + (r.color ? ' style="color:' + tdHex(r.color) + '"' : '') + '>@' + escapeHtml(r.name) + '</span></label>' +
+            (off ? '<small>' + escapeHtml(r.problem) + '</small>' : '') +
+            (extras && !off ? '<span class="td-x"><input class="form-control" data-f="label" placeholder="Button text" maxlength="80" value="' + escapeHtml(r.name) + '"><input class="form-control" data-f="emoji" placeholder="Emoji" maxlength="60"></span>' : '') + '</div>';
+    }).join('') || '<div class="td-hint">This server has no roles yet. Create some in Discord, then scan again.</div>';
+}
+function tdWrSync() {
+    const on = id => document.getElementById(id).checked;
+    document.getElementById('td-j-box').style.display = on('td-j-on') ? '' : 'none';
+    document.getElementById('td-l-box').style.display = on('td-l-on') ? '' : 'none';
+    document.getElementById('td-rp-box').style.display = on('td-rp-on') ? '' : 'none';
+    const verify = document.getElementById('td-rp-mode').value === 'verify';
+    document.getElementById('td-rp-roles-label').textContent = verify ? 'Role to give (pick one)' : 'Roles (one button each)';
+    document.querySelectorAll('#td-rp-list .td-role').forEach(row => {
+        const cb = row.querySelector('input[type=checkbox]'), x = row.querySelector('.td-x');
+        if (x) x.style.display = cb.checked ? '' : 'none';
+    });
+}
+function tdRenderWr() {
+    const s = TD.scan, v = s.server || {};
+    const j = v.join || {}, l = v.leave || {};
+    document.getElementById('td-tabs').style.display = '';
+    document.getElementById('td-j-on').checked = !!j.on; document.getElementById('td-l-on').checked = !!l.on;
+    document.getElementById('td-j-msg').value = j.message || ''; document.getElementById('td-l-msg').value = l.message || '';
+    document.getElementById('td-dm').value = v.dm || '';
+    const lab = i => '#' + i.name + (i.category_id ? ' (' + ((s.categories.find(x => x.id === i.category_id) || {}).name || '') + ')' : '');
+    tdPicker('wj', 'Channel for the welcome message', s.channels, j.channel_id, lab, true, 'welcome');
+    tdPicker('wl', 'Channel for the goodbye message', s.channels, l.channel_id, lab, true, 'goodbyes');
+    tdPicker('rpc', 'Channel for the buttons', s.channels, '', lab, true, 'get-roles');
+    document.getElementById('td-auto-list').innerHTML = tdRoleRows('td-auto', false, v.autoroles || []);
+    document.getElementById('td-rp-list').innerHTML = tdRoleRows('td-rp', true, []);
+    document.getElementById('td-rp-on').checked = false;
+    document.getElementById('td-rp-existing').innerHTML = (v.panels || []).length
+        ? '<div class="td-hint" style="margin-bottom:6px;">Posted already. Tick one to delete it when you save.</div>' + v.panels.map(p =>
+            '<label class="td-chk"><input type="checkbox" class="td-rp-del" value="' + escapeHtml(p.id) + '"> ' + escapeHtml(p.title || (p.mode === 'verify' ? 'Verify' : 'Pick your roles')) + ' (' + (p.mode === 'verify' ? 'verify button' : (p.roles || []).length + ' roles') +
+            ') in #' + escapeHtml(((s.channels.find(x => x.id === p.channel_id) || {}).name) || 'deleted channel') + '</label>').join('') : '';
+    tdWrSync();
+}
+async function tdSaveWr() {
+    if (TD.busy || !TD.scan) return;
+    const val = id => document.getElementById(id).value, on = id => document.getElementById(id).checked;
+    const body = {guild_id: TD.gid, welcome: {join: {on: on('td-j-on'), message: val('td-j-msg'), channel: tdRead('wj', true)},
+            leave: {on: on('td-l-on'), message: val('td-l-msg'), channel: tdRead('wl', true)}, dm: val('td-dm')},
+        autoroles: [...document.querySelectorAll('.td-auto:checked')].map(c => c.value),
+        delete_panels: [...document.querySelectorAll('.td-rp-del:checked')].map(c => c.value)};
+    if (on('td-rp-on')) {
+        body.panel = {post: true, mode: val('td-rp-mode'), title: val('td-rp-title'), description: val('td-rp-desc'), channel: tdRead('rpc', true),
+            roles: [...document.querySelectorAll('#td-rp-list .td-role')].filter(r => r.querySelector('input[type=checkbox]').checked).map(r => ({
+                id: r.querySelector('input[type=checkbox]').value, label: r.querySelector('[data-f=label]').value, emoji: r.querySelector('[data-f=emoji]').value}))};
+    }
+    const delN = body.delete_panels.length;
+    if (delN && !confirm('Delete ' + delN + ' role panel(s) from ' + TD.scan.guild.name + '? Their messages are removed too.')) return;
+    TD.busy = true; const btn = document.getElementById('td-wr-btn'); btn.disabled = true;
+    tdMsg('Saving...', '', 'td-wr-msg');
+    try {
+        const q = await tdJson('/api/ticketdash/server', body);
+        if (!q.ok) { tdMsg(q.j.relogin ? {html: escapeHtml(q.j.error) + ' <a href="/login?to=tickets">Sign in again</a>'} : (q.j.error || 'Could not save.'), 'err', 'td-wr-msg'); return; }
+        const job = await tdWait(q.j.id);
+        if (job.status === 'done') { TD.busy = false; await tdScan(TD.gid); tdMsg(job.result, 'ok', 'td-wr-msg'); }
+        else tdMsg(job.result || 'Saving failed.', 'err', 'td-wr-msg');
     } finally { TD.busy = false; btn.disabled = false; }
 }
 

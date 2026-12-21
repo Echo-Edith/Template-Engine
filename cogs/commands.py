@@ -123,6 +123,7 @@ from cogs.features import (
     close_ticket,
     create_ticket,
     TicketCloseRequestView,
+    role_problem,
     is_ticket_staff,
     ticket_cfg,
     tget,
@@ -174,7 +175,7 @@ PUBLIC_COMMANDS = {
     "afk", "info", "redeem", "promo", "shop", "daily", "settings",
 }
 ADMIN_COMMANDS = {
-    "groupcheck", "nick", "role", "send", "mod", "channel", "cases", "giveaway", "greeting", "messagelog", "backup", "ticket",
+    "groupcheck", "nick", "role", "send", "mod", "channel", "cases", "giveaway", "greeting", "messagelog", "backup", "ticket", "autorole", "rolepanel",
 }
 # /ticket subcommands that ticket staff (not only Administrators) may use
 TICKET_STAFF_SUBS = {"claim", "unclaim", "transfer", "closerequest", "reopen", "rename", "add", "remove", "tag", "oncall", "stats"}
@@ -4583,6 +4584,70 @@ class CommandsCog(commands.Cog):
         panels = ticket_cfg(interaction.guild.id).get("panels") or {}
         body = "\n".join(f"`{pid}`: {p.get('title') or 'Need Help?'} in <#{p.get('channel_id')}>" for pid, p in panels.items()) or "No panels yet. Create one with `/ticket panels create`."
         await interaction.response.send_message(embed=embed_info("Ticket Panels", body[:3900], COLOR_GOLD), ephemeral=True)
+
+    # ---- auto roles and role panels (admins; the website dashboard can create panels) ----
+    autorole_group = app_commands.Group(name="autorole", description="Roles that every new member gets (admins).", guild_only=True)
+
+    @autorole_group.command(name="add", description="Give this role to every new member.")
+    @app_commands.describe(role="A normal role without staff permissions, below my highest role.")
+    async def autorole_add_cmd(self, interaction: discord.Interaction, role: discord.Role):
+        problem = role_problem(interaction.guild, role)
+        if problem:
+            await interaction.response.send_message(embed=embed_err("Cannot Use This Role", problem), ephemeral=True)
+            return
+        cfg = get_guild_config(interaction.guild.id)
+        ids = [int(x) for x in cfg.get("autoroles") or []]
+        if role.id not in ids:
+            if len(ids) >= 25:
+                await interaction.response.send_message(embed=embed_err("Too Many", "A server can have 25 auto roles."), ephemeral=True)
+                return
+            ids.append(role.id)
+        cfg["autoroles"] = ids
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Auto Role Added", f"New members get {role.mention}."), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    @autorole_group.command(name="remove", description="Stop giving this role to new members.")
+    async def autorole_remove_cmd(self, interaction: discord.Interaction, role: discord.Role):
+        cfg = get_guild_config(interaction.guild.id)
+        ids = [int(x) for x in cfg.get("autoroles") or []]
+        if role.id not in ids:
+            await interaction.response.send_message(embed=embed_err("Not In The List", f"{role.mention} is not an auto role."), ephemeral=True, allowed_mentions=NO_PINGS)
+            return
+        cfg["autoroles"] = [i for i in ids if i != role.id]
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Auto Role Removed", f"New members no longer get {role.mention}."), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    @autorole_group.command(name="list", description="Show the roles new members get.")
+    async def autorole_list_cmd(self, interaction: discord.Interaction):
+        ids = get_guild_config(interaction.guild.id).get("autoroles") or []
+        body = "\n".join(f"<@&{i}>" for i in ids) or "None yet. Add one with `/autorole add` or on the website dashboard."
+        await interaction.response.send_message(embed=embed_info("Auto Roles", body, COLOR_GOLD), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    rolepanel_group = app_commands.Group(name="rolepanel", description="Role buttons and verify buttons (admins). Create them on the website dashboard.", guild_only=True)
+
+    @rolepanel_group.command(name="list", description="Show the role panels of this server.")
+    async def rolepanel_list_cmd(self, interaction: discord.Interaction):
+        panels = get_guild_config(interaction.guild.id).get("role_panels") or {}
+        body = "\n".join(f"`{pid}` ({'verify' if p.get('mode') == 'verify' else 'roles'}) in <#{p.get('channel_id')}>: " + ", ".join(f"<@&{r['id']}>" for r in p.get("roles", [])[:6])
+                         for pid, p in panels.items()) or "No role panels yet. Create one on the website dashboard."
+        await interaction.response.send_message(embed=embed_info("Role Panels", body[:3900], COLOR_GOLD), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    @rolepanel_group.command(name="delete", description="Delete a role panel and its message.")
+    @app_commands.describe(panel_id="The id from /rolepanel list.")
+    async def rolepanel_delete_cmd(self, interaction: discord.Interaction, panel_id: str):
+        panels = get_guild_config(interaction.guild.id).get("role_panels") or {}
+        panel = panels.pop(panel_id.strip().lower(), None)
+        if panel is None:
+            await interaction.response.send_message(embed=embed_err("No Such Panel", "Use `/rolepanel list`."), ephemeral=True)
+            return
+        save_guild_config(interaction.guild.id)
+        try:
+            ch = interaction.guild.get_channel(int(panel.get("channel_id") or 0))
+            if ch is not None and panel.get("message_id"):
+                await (await ch.fetch_message(int(panel["message_id"]))).delete()
+        except Exception:
+            pass
+        await interaction.response.send_message(embed=embed_ok("Panel Deleted", "The panel message is removed too."), ephemeral=True)
 
 
 

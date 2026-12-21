@@ -1296,7 +1296,7 @@ def ticket_transcript_file(token, n):
 # that the person is an Administrator (or the owner) of that server.
 # =====================================================================
 _DASH_LOG = {}
-DASH_JOB_TYPES = ("ticket_scan", "ticket_apply")
+DASH_JOB_TYPES = ("ticket_scan", "ticket_apply", "server_apply")
 
 
 def _dash_uid():
@@ -1417,6 +1417,43 @@ def _dash_spec(v, parent: bool = False) -> dict:
         p = p if isinstance(p, dict) and p.get("mode") in ("none", "existing", "new") else {"mode": "none"}
         out["parent"] = {"mode": p["mode"], "id": str(p.get("id", ""))[:25], "name": str(p.get("name", ""))[:100]}
     return out
+
+
+@app.route("/api/ticketdash/server", methods=["POST"])
+def api_ticketdash_server():
+    """Welcome messages, auto roles and role buttons. Same checks as the ticket setup; the bot checks again."""
+    data = request.get_json(silent=True) or {}
+    uid, gid, err = _dash_guard(data.get("guild_id"))
+    if err:
+        return err
+    w = data.get("welcome") if isinstance(data.get("welcome"), dict) else {}
+    welcome = {}
+    for kind in ("join", "leave"):
+        k = w.get(kind)
+        if isinstance(k, dict):
+            item = {"on": bool(k.get("on")), "message": str(k.get("message", ""))[:1500], "channel": _dash_spec(k.get("channel"), parent=True)}
+            if item["on"] and not item["channel"]:
+                return jsonify({"success": False, "error": f"Choose the channel for the {kind} message, or turn it off."}), 400
+            welcome[kind] = item
+    if isinstance(w.get("dm"), str):
+        welcome["dm"] = w["dm"][:1000]
+    params = {"guild_id": gid, "welcome": welcome}
+    if isinstance(data.get("autoroles"), list):
+        params["autoroles"] = [x for x in (_dash_gid(r) for r in data["autoroles"][:25]) if x]
+    pn = data.get("panel") if isinstance(data.get("panel"), dict) else {}
+    if pn.get("post"):
+        roles = []
+        for r in (pn.get("roles") if isinstance(pn.get("roles"), list) else [])[:25]:
+            if isinstance(r, dict) and _dash_gid(r.get("id")):
+                roles.append({"id": _dash_gid(r["id"]), "label": str(r.get("label", ""))[:80], "emoji": str(r.get("emoji", ""))[:60]})
+        chan = _dash_spec(pn.get("channel"), parent=True)
+        if not roles or not chan:
+            return jsonify({"success": False, "error": "Choose a channel and at least one role for the role buttons, or turn them off."}), 400
+        params["panel"] = {"post": True, "title": str(pn.get("title", ""))[:250], "description": str(pn.get("description", ""))[:2000],
+                           "mode": "verify" if pn.get("mode") == "verify" else "toggle", "channel": chan, "roles": roles}
+    dele = data.get("delete_panels") if isinstance(data.get("delete_panels"), list) else []
+    params["delete_panels"] = [d for d in dele[:15] if isinstance(d, str) and re.fullmatch(r"[a-z0-9]{4,12}", d)]
+    return _dash_queue(uid, "server_apply", params)
 
 
 @app.route("/api/ticketdash/apply", methods=["POST"])

@@ -2402,6 +2402,108 @@ def build_greeting_embed(kind: str, template: str, member, guild) -> discord.Emb
 
 
 # -------------------------------------------------------------
+# ROLE BUTTONS, VERIFY BUTTON AND AUTO ROLES
+# A role panel is a message with buttons. Each button gives or removes one role.
+# Roles with staff permissions can never be handed out this way, so nobody can talk their way into admin.
+# -------------------------------------------------------------
+DANGEROUS_ROLE_PERMS = ("administrator", "manage_guild", "manage_roles", "manage_channels", "manage_webhooks", "manage_messages",
+                        "manage_nicknames", "kick_members", "ban_members", "moderate_members", "mention_everyone", "manage_expressions", "view_audit_log")
+
+
+def role_problem(guild: discord.Guild, role) -> str:
+    """Why the bot must not hand out this role. Empty text means it is fine."""
+    if role is None:
+        return "That role does not exist any more."
+    if role.is_default():
+        return "@everyone cannot be handed out."
+    if role.managed:
+        return "Bot and integration roles cannot be handed out."
+    if role.position >= guild.me.top_role.position:
+        return "That role is above my highest role. Move my role higher in Server Settings, Roles."
+    bad = [p.replace("_", " ") for p in DANGEROUS_ROLE_PERMS if getattr(role.permissions, p, False)]
+    if bad:
+        return "That role has staff permissions (" + ", ".join(bad[:3]) + "), so it cannot be given out automatically."
+    return ""
+
+
+def _button_emoji(raw) -> Optional[discord.PartialEmoji]:
+    text = str(raw or "").strip()[:60]
+    if not text:
+        return None
+    try:
+        return discord.PartialEmoji.from_str(text)
+    except Exception:
+        return None
+
+
+class RolePanelButton(discord.ui.DynamicItem[discord.ui.Button], template=r"rr:(?P<pid>[a-z0-9]{4,12}):(?P<rid>\d{15,21})"):
+    """One button per role. Panel and role are in the custom id, so panels keep working after a restart."""
+
+    def __init__(self, pid: str, rid: int, label: str = "", emoji=None, style=discord.ButtonStyle.secondary):
+        super().__init__(discord.ui.Button(label=label or None, emoji=emoji, style=style, custom_id=f"rr:{pid}:{int(rid)}"))
+        self.pid, self.rid = pid, int(rid)
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match, /):
+        return cls(match["pid"], int(match["rid"]), item.label or "", item.emoji, item.style)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await blocked_check(interaction)
+
+    async def callback(self, interaction: discord.Interaction):
+        guild = interaction.guild
+        panel = (get_guild_config(guild.id).get("role_panels") or {}).get(self.pid)
+        if not panel or not any(int(r["id"]) == self.rid for r in panel.get("roles", [])):
+            await interaction.response.send_message(embed=embed_err("Panel Removed", "An admin removed this role panel."), ephemeral=True)
+            return
+        role = guild.get_role(self.rid)
+        problem = role_problem(guild, role)
+        if problem:
+            await interaction.response.send_message(embed=embed_err("Cannot Give This Role", problem), ephemeral=True)
+            return
+        member = interaction.user
+        verify = panel.get("mode") == "verify"
+        try:
+            if role in member.roles:
+                if verify:
+                    await interaction.response.send_message(embed=embed_info("Already Verified", f"You already have {role.mention}.", COLOR_GOLD), ephemeral=True)
+                    return
+                await member.remove_roles(role, reason="Role panel")
+                text, title = f"Removed {role.mention}.", "Role Removed"
+            else:
+                await member.add_roles(role, reason="Role panel")
+                text, title = (f"You now have {role.mention}. Welcome!" if verify else f"You now have {role.mention}."), ("Verified" if verify else "Role Added")
+        except discord.Forbidden:
+            await interaction.response.send_message(embed=embed_err("Cannot Give This Role", "Discord refused. An admin must move my role above this role."), ephemeral=True)
+            return
+        await interaction.response.send_message(embed=embed_ok(title, text), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+
+async def post_role_panel(channel: discord.abc.Messageable, pid: str, panel: dict) -> discord.Message:
+    verify = panel.get("mode") == "verify"
+    view = discord.ui.View(timeout=None)
+    for r in panel["roles"][:25]:
+        view.add_item(RolePanelButton(pid, int(r["id"]), str(r.get("label") or "")[:80], _button_emoji(r.get("emoji")),
+                                      discord.ButtonStyle.success if verify else discord.ButtonStyle.secondary))
+    default = "Press the button to get access to the server." if verify else "Press a button to get a role. Press it again to remove it."
+    embed = discord.Embed(title=(panel.get("title") or ("Verify" if verify else "Pick your roles"))[:250], description=(panel.get("description") or default)[:2000], color=COLOR_GRAY)
+    return await channel.send(embed=embed, view=view)
+
+
+async def apply_autoroles(member: discord.Member):
+    """Gives the roles an admin picked to every new member (not bots)."""
+    if member.bot:
+        return
+    guild = member.guild
+    roles = [r for r in (guild.get_role(int(i)) for i in get_guild_config(guild.id).get("autoroles") or []) if r is not None and not role_problem(guild, r)]
+    if roles:
+        try:
+            await member.add_roles(*roles, reason="Auto role on join")
+        except Exception as e:
+            print(f"[Auto Role Error] {guild.id}: {e!r}")
+
+
+# -------------------------------------------------------------
 # SERVER BACKUPS (/backup)
 # -------------------------------------------------------------
 BACKUP_LIMIT_PER_GUILD = 10
@@ -4342,7 +4444,7 @@ async def _job_text_channel(bot, params: dict, key: str = "channel_id"):
     return ch
 
 
-DASH_JOB_TYPES = {"ticket_scan", "ticket_apply"}  # the only jobs a server admin (not the bot owner) may queue from the website
+DASH_JOB_TYPES = {"ticket_scan", "ticket_apply", "server_apply"}  # the only jobs a server admin (not the bot owner) may queue from the website
 
 
 async def _dash_guild(bot, params: dict, by: str) -> discord.Guild:
@@ -4386,9 +4488,9 @@ async def _dash_scan(bot, p: dict, by: str) -> str:
         "bot": {"manage_channels": bool(perms.manage_channels), "manage_roles": bool(perms.manage_roles)},
         "categories": [{"id": str(c.id), "name": c.name} for c in guild.categories[:200]],
         "channels": [{"id": str(c.id), "name": c.name, "category_id": str(c.category_id or "")} for c in guild.text_channels[:500]],
-        "roles": [{"id": str(r.id), "name": r.name, "color": r.color.value, "position": r.position}
+        "roles": [{"id": str(r.id), "name": r.name, "color": r.color.value, "position": r.position, "problem": role_problem(guild, r)}
                   for r in reversed(guild.roles) if not r.is_default() and not r.managed][:250],
-        "config": _dash_cfg_view(guild),
+        "config": _dash_cfg_view(guild), "server": _dash_server_view(guild),
         "at": datetime.now(timezone.utc).timestamp(), "by": by,
     }
     await asyncio.to_thread(lambda: db_settings.update_one({"_id": f"ticketscan:{guild.id}"}, {"$set": snap}, upsert=True))
@@ -4542,6 +4644,158 @@ async def _dash_apply(bot, p: dict, by: str) -> str:
     return summary[:900]
 
 
+def _dash_server_view(guild: discord.Guild) -> dict:
+    cfg = get_guild_config(guild.id)
+    out = {"autoroles": [str(i) for i in cfg.get("autoroles") or []], "dm": str(cfg.get("join_dm") or ""), "panels": []}
+    for kind in ("join", "leave"):
+        e = cfg.get(kind) or {}
+        out[kind] = {"on": bool(e.get("enabled", True)) and bool(e.get("channel_id")), "channel_id": str(e.get("channel_id") or ""),
+                     "message": str(e.get("message") or DEFAULT_GREETINGS[kind])}
+    for pid, pn in (cfg.get("role_panels") or {}).items():
+        out["panels"].append({"id": pid, "title": pn.get("title", ""), "mode": pn.get("mode", "toggle"), "channel_id": str(pn.get("channel_id") or ""),
+                              "roles": [{"id": str(r["id"]), "label": r.get("label", "")} for r in pn.get("roles", [])]})
+    return out
+
+
+async def _dash_text_channel(guild: discord.Guild, spec: dict, label: str, why: str, done: List[str]) -> discord.TextChannel:
+    """An existing text channel, or a new read-only one (in an existing, new or no category)."""
+    me = guild.me
+    if spec.get("mode") == "existing":
+        raw = str(spec.get("id", "")).strip()
+        ch = guild.get_channel(int(raw)) if raw.isdigit() else None
+        if not isinstance(ch, discord.TextChannel):
+            raise ValueError(f"The {label} does not exist in this server. Scan again.")
+        pm = ch.permissions_for(me)
+        if not (pm.view_channel and pm.send_messages and pm.embed_links):
+            raise ValueError(f"I need View Channel, Send Messages and Embed Links in #{ch.name}.")
+        return ch
+    if spec.get("mode") != "new":
+        raise ValueError(f"Choose the {label}.")
+    if not me.guild_permissions.manage_channels:
+        raise ValueError("I need the Manage Channels permission to create channels. Give it to my role, then try again.")
+    parent_s = spec.get("parent") if isinstance(spec.get("parent"), dict) else {}
+    parent = None
+    if parent_s.get("mode") == "existing":
+        raw = str(parent_s.get("id", "")).strip()
+        parent = guild.get_channel(int(raw)) if raw.isdigit() else None
+        if not isinstance(parent, discord.CategoryChannel):
+            raise ValueError(f"The category chosen for the new {label} does not exist. Scan again.")
+    elif parent_s.get("mode") == "new":
+        parent = await guild.create_category(_dash_name(parent_s.get("name"), "Welcome", 100), reason=why)
+        done.append(f"created category {parent.name}")
+    overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True),
+                  me: discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True)}
+    ch = await guild.create_text_channel(_dash_name(spec.get("name"), "welcome", 90, channel=True), category=parent, overwrites=overwrites, reason=why)
+    done.append(f"created channel #{ch.name}")
+    return ch
+
+
+async def _dash_server_apply(bot, p: dict, by: str) -> str:
+    guild = await _dash_guild(bot, p, by)
+    me = guild.me
+    why = f"Server dashboard (requested by {by})"
+    cfg = get_guild_config(guild.id)
+    done: List[str] = []
+
+    def spec(v) -> dict:
+        return v if isinstance(v, dict) else {}
+
+    # 1. check every role first, so a bad choice stops the job before anything changes
+    def check_role(raw) -> discord.Role:
+        raw = str(raw or "").strip()
+        role = guild.get_role(int(raw)) if raw.isdigit() else None
+        problem = role_problem(guild, role)
+        if problem:
+            raise ValueError(f"@{role.name if role else 'unknown'}: {problem}")
+        return role
+
+    auto_ids = None
+    if isinstance(p.get("autoroles"), list):
+        auto_ids = list(dict.fromkeys(check_role(r).id for r in p["autoroles"][:25]))
+    panel_in = spec(p.get("panel"))
+    panel_roles = []
+    if panel_in.get("post"):
+        seen = set()
+        for r in (panel_in.get("roles") or [])[:25]:
+            role = check_role(spec(r).get("id"))
+            if role.id in seen:
+                continue
+            seen.add(role.id)
+            panel_roles.append({"id": role.id, "label": (str(spec(r).get("label") or "").strip() or role.name)[:80], "emoji": str(spec(r).get("emoji") or "").strip()[:60]})
+        if not panel_roles:
+            raise ValueError("Pick at least one role for the role buttons.")
+        if panel_in.get("mode") == "verify" and len(panel_roles) != 1:
+            raise ValueError("A verify button gives exactly one role. Pick one role.")
+    if (auto_ids or panel_roles) and not me.guild_permissions.manage_roles:
+        raise ValueError("I need the Manage Roles permission to give out roles. Give it to my role, then try again.")
+    welcome = spec(p.get("welcome"))
+
+    # 2. welcome and goodbye messages
+    try:
+        for kind in ("join", "leave"):
+            w = spec(welcome.get(kind))
+            if not w:
+                continue
+            entry = dict(cfg.get(kind) or {})
+            if w.get("on"):
+                ch = await _dash_text_channel(guild, spec(w.get("channel")), f"{kind} message channel", why, done)
+                entry["channel_id"] = ch.id
+                entry["message"] = str(w.get("message") or "").strip()[:1500] or entry.get("message") or DEFAULT_GREETINGS[kind]
+                entry["enabled"] = True
+                cfg[kind] = entry
+                done.append(f"{kind} message is on in #{ch.name}")
+            elif entry:
+                entry["enabled"] = False
+                cfg[kind] = entry
+                done.append(f"{kind} message is off")
+        if "dm" in welcome:
+            cfg["join_dm"] = str(welcome.get("dm") or "").strip()[:1000]
+            done.append("private welcome message " + ("saved" if cfg["join_dm"] else "is off"))
+        if auto_ids is not None:
+            cfg["autoroles"] = auto_ids
+            done.append(f"{len(auto_ids)} auto role(s) saved" if auto_ids else "auto roles are off")
+
+        # 3. role panels: delete the chosen ones, post a new one
+        panels = cfg.setdefault("role_panels", {})
+        for pid in [x for x in (p.get("delete_panels") or []) if isinstance(x, str) and x in panels][:15]:
+            old = panels.pop(pid)
+            try:
+                ch = guild.get_channel(int(old.get("channel_id") or 0))
+                if ch is not None and old.get("message_id"):
+                    await (await ch.fetch_message(int(old["message_id"]))).delete()
+            except Exception:
+                pass
+            done.append(f"deleted role panel {pid}")
+        if panel_in.get("post"):
+            if len(panels) >= 15:
+                raise ValueError("A server can have 15 role panels. Delete one first.")
+            ch = await _dash_text_channel(guild, spec(panel_in.get("channel")), "role panel channel", why, done)
+            pid = new_panel_id()
+            panel = {"title": str(panel_in.get("title") or "").strip()[:250], "description": str(panel_in.get("description") or "").strip()[:2000],
+                     "mode": "verify" if panel_in.get("mode") == "verify" else "toggle", "channel_id": ch.id, "roles": panel_roles}
+            try:
+                msg = await post_role_panel(ch, pid, panel)
+            except discord.HTTPException as e:
+                raise ValueError(f"Discord would not post the buttons ({str(e)[:100]}). Check the emoji you typed.")
+            panel["message_id"] = msg.id
+            panels[pid] = panel
+            done.append(f"posted the {'verify button' if panel['mode'] == 'verify' else 'role buttons'} in #{ch.name}")
+    except discord.Forbidden:
+        save_guild_config(guild.id)
+        raise ValueError("Discord refused. Check my role is high enough and has Manage Channels. Done so far: " + ("; ".join(done) or "nothing"))
+    except ValueError as e:
+        if done:
+            save_guild_config(guild.id)  # keep what already happened
+            raise ValueError(f"{e} Already done: " + "; ".join(done))
+        raise
+    saved = await asyncio.to_thread(save_guild_config, guild.id)
+    text = "; ".join(done) or "Nothing changed"
+    summary = f"Saved for {guild.name}. " + text[:1].upper() + text[1:] + "."
+    if not saved:
+        summary += " Warning: the database could not be reached, so this only lasts until the bot restarts."
+    return summary[:900]
+
+
 async def run_owner_job(bot, job: dict) -> str:
     """Runs one owner job. Raises ValueError with a clear message when the input is wrong."""
     t = str(job.get("type", ""))
@@ -4553,6 +4807,8 @@ async def run_owner_job(bot, job: dict) -> str:
         return await _dash_scan(bot, p, by)
     if t == "ticket_apply":
         return await _dash_apply(bot, p, by)
+    if t == "server_apply":
+        return await _dash_server_apply(bot, p, by)
 
     if t == "panel":
         kind = p.get("kind")
@@ -5463,7 +5719,14 @@ class FeaturesCog(commands.Cog):
 
     @commands.Cog.listener("on_member_join")
     async def greeting_on_join(self, member: discord.Member):
+        await apply_autoroles(member)
         await self._send_greeting("join", member)
+        dm = str(get_guild_config(member.guild.id).get("join_dm") or "").strip()
+        if dm and not member.bot:
+            try:
+                await member.send(render_greeting(dm, member, member.guild)[:1900])
+            except Exception:
+                pass  # their DMs are closed
 
     @commands.Cog.listener("on_member_remove")
     async def greeting_on_leave(self, member: discord.Member):
@@ -6155,7 +6418,7 @@ async def setup(bot: commands.Bot):
     bot.add_view(TicketPanelView())
     bot.add_view(TicketCloseView())
     bot.add_view(TicketCloseRequestView())
-    bot.add_dynamic_items(TicketPanelButton)
+    bot.add_dynamic_items(TicketPanelButton, RolePanelButton)
     bot.add_view(SiteUnlockView())
     if HAS_CARD_LAYOUT:
         try:
