@@ -21,6 +21,8 @@ from cogs.features import (
     remove_payment_exempt,
     list_payment_exempt,
     list_web_bans,
+    get_tos_notice_channel,
+    set_tos_notice_channel,
     set_web_ban,
     user_has_premium,
     SITE_THEMES,
@@ -3340,6 +3342,27 @@ class CommandsCog(commands.Cog):
         lines = [f"<@{uid}> `{uid}`" + (f": {v.get('reason')}" if v.get("reason") else "") for uid, v in list(bans.items())[:40]]
         extra = f"\n...and {len(bans) - 40} more." if len(bans) > 40 else ""
         await interaction.response.send_message(embed=embed_info(f"Website Bans ({len(bans)})", "\n".join(lines)[:3900] + extra, COLOR_GRAY), ephemeral=True)
+
+    @app_commands.command(name="tosnotice", description="Choose the channel where Terms of Service update notices are posted (owner only).")
+    @app_commands.describe(channel="The channel for the notices. Leave empty to use this channel.", stop="Stop posting notices.")
+    async def tos_notice_cmd(self, interaction: discord.Interaction, channel: Optional[discord.TextChannel] = None, stop: Optional[bool] = False):
+        if not await self._exempt_owner_only(interaction):
+            return
+        if stop:
+            saved = set_tos_notice_channel("")
+            return await interaction.response.send_message(embed=embed_ok("Notices Off", "Terms of Service updates will not be posted anywhere.") if saved else embed_err("Not Saved", "It could not be saved to the database."), ephemeral=True)
+        target = channel or interaction.channel
+        if not isinstance(target, discord.TextChannel):
+            return await interaction.response.send_message(embed=embed_err("Pick A Text Channel", "Run this in a text channel, or choose one."), ephemeral=True)
+        me = target.guild.me
+        perms = target.permissions_for(me) if me else None
+        if perms is None or not (perms.view_channel and perms.send_messages and perms.embed_links):
+            return await interaction.response.send_message(embed=embed_err("I Can't Post There", f"I need View Channel, Send Messages and Embed Links in {target.mention}."), ephemeral=True)
+        saved = set_tos_notice_channel(target.id)
+        embed = embed_ok("Notice Channel Set", f"Terms of Service updates will be posted in {target.mention} when you publish one in the Owner Panel.")
+        if not saved:
+            embed.add_field(name="Warning", value="It could not be saved to the database, so it may be lost when the bot restarts.", inline=False)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     exempt_group = app_commands.Group(name="exempt", description="Let someone build for free even when payment is on (owner only).")
 

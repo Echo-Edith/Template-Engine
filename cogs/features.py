@@ -1872,6 +1872,31 @@ def set_web_ban(user_id, add: bool, reason: str = "", by: str = "") -> bool:
     return True
 
 
+# Where the website posts "Terms of Service updated" notices. The owner sets it with /tosnotice or in the Owner Panel.
+LOCAL_TOS_NOTICE: Dict[str, str] = {"channel_id": ""}
+
+
+def get_tos_notice_channel() -> str:
+    if db_settings is not None:
+        try:
+            return str((db_settings.find_one({"_id": "tos_notice"}) or {}).get("channel_id") or "")
+        except Exception as e:
+            print(f"[ToS Channel Read Error] {e}")
+    return LOCAL_TOS_NOTICE["channel_id"]
+
+
+def set_tos_notice_channel(channel_id) -> bool:
+    cid = str(channel_id or "")
+    LOCAL_TOS_NOTICE["channel_id"] = cid
+    if db_settings is not None:
+        try:
+            db_settings.update_one({"_id": "tos_notice"}, {"$set": {"channel_id": cid}}, upsert=True)
+        except Exception as e:
+            print(f"[ToS Channel Save Error] {e}")
+            return False
+    return True
+
+
 def list_payment_exempt() -> List[str]:
     ids = set(LOCAL_PAYMENT_EXEMPT)
     if db_settings is not None:

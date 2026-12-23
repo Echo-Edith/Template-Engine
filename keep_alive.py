@@ -2702,6 +2702,7 @@ def index():
         free_mode=get_free_mode(),
         pending_share=pending_share,
         is_owner=bool(user and str(user.get('id', '')) in OWNER_IDS),
+        tos_gate=not tos_accepted(include_owner=True),
         roblox_store_url=os.environ.get("ROBLOX_STORE_URL", "https://www.roblox.com/games/6094950399/Template-Engine#!/store").strip()
     )
 
@@ -3066,16 +3067,155 @@ def get_tos() -> str:
     return _TOS_LOCAL["text"] or TOS_DEFAULT
 
 
+# The version goes up by one each time the owner publishes an update. Version 0 means nothing was ever published,
+# and then nobody is asked to agree. Everyone who has not agreed to the current version gets the pop-up.
+_TOSV = {"at": 0.0, "v": 0}
+_TOS_LOCAL_VERSION = {"v": 0}
+
+
+def get_tos_version(fresh: bool = False) -> int:
+    now = datetime.now().timestamp()
+    if not fresh and now - _TOSV["at"] < 15:
+        return _TOSV["v"]
+    v = _TOS_LOCAL_VERSION["v"]
+    if db_settings is not None:
+        try:
+            raw = (db_settings.find_one({"_id": "tos"}) or {}).get("version", 0)
+            v = int(raw) if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else 0
+        except Exception as e:
+            print(f"[ToS Version Read Error] {e}")
+    _TOSV["at"], _TOSV["v"] = now, v
+    return v
+
+
+def tos_accepted(include_owner: bool = False) -> bool:
+    """True when this visitor already agreed to the current version, or nothing was published yet."""
+    v = get_tos_version()
+    if v < 1:
+        return True
+    user = session.get("user") or {}
+    uid = str(user.get("id", ""))
+    if uid and uid in OWNER_IDS and not include_owner:
+        return True                                   # the owner can never be locked out of the owner panel
+    if session.get("tos_v") == v or request.cookies.get("te_tos") == str(v):
+        return True
+    if uid:
+        try:
+            if (_web_user(uid) or {}).get("tos_v") == v:
+                return True
+        except Exception as e:
+            print(f"[ToS Accept Read Error] {e}")
+    return False
+
+
+# paths a person must still reach before they have agreed
+_TOS_OPEN_PATHS = ("/api/tos", "/api/live")
+
+
+@app.before_request
+def tos_gate():
+    path = request.path
+    if not (path.startswith("/api/") or path in ("/generate-blueprint", "/edit-blueprint")):
+        return None
+    if path.startswith(_TOS_OPEN_PATHS) or path.startswith("/api/owner/") or tos_accepted():
+        return None
+    return jsonify({"success": False, "tos_required": True, "error": "Please read and agree to the updated Terms of Service to keep using Template Engine."}), 403
+
+
 @app.route("/api/tos")
 def api_tos():
-    return jsonify({"success": True, "text": get_tos()})
+    return jsonify({"success": True, "text": get_tos(), "version": get_tos_version()})
+
+
+@app.route("/api/tos/accept", methods=["POST"])
+def api_tos_accept():
+    v = get_tos_version(fresh=True)
+    sent = (request.get_json(silent=True) or {}).get("version")
+    if v < 1:
+        return jsonify({"success": True, "version": v})
+    if isinstance(sent, bool) or sent != v:
+        return jsonify({"success": False, "error": "The Terms of Service were just updated. Please read the new version.", "version": v}), 409
+    session["tos_v"] = v
+    user = session.get("user") or {}
+    if user.get("id"):
+        try:
+            _web_user_update(str(user["id"]), {"tos_v": v, "tos_at": datetime.now(timezone.utc).timestamp()})
+        except Exception as e:
+            print(f"[ToS Accept Save Error] {e}")
+    resp = jsonify({"success": True, "version": v})
+    resp.set_cookie("te_tos", str(v), max_age=31536000, samesite="Lax", httponly=True, secure=request.is_secure)
+    return resp
+
+
+# ----- where the "Terms of Service updated" notice is posted -----
+_TOS_NOTICE_LOCAL = {"channel_id": ""}
+
+
+def get_tos_notice_channel() -> str:
+    if db_settings is not None:
+        try:
+            cid = str((db_settings.find_one({"_id": "tos_notice"}) or {}).get("channel_id") or "")
+            return cid if _re.fullmatch(r"\d{17,20}", cid) else ""
+        except Exception as e:
+            print(f"[ToS Channel Read Error] {e}")
+    return _TOS_NOTICE_LOCAL["channel_id"]
+
+
+def announce_tos_update(version: int, site_url: str):
+    """Posts the notice with the bot. Returns (posted, note). A failure never undoes the update."""
+    cid = get_tos_notice_channel()
+    if not cid:
+        return False, "No notice channel is set, so nothing was posted. Set one below or run /tosnotice in the channel."
+    if not DISCORD_BOT_TOKEN:
+        return False, "The bot token is not set on the website, so nothing was posted."
+    embed = {
+        "title": "Terms of Service updated",
+        "description": f"We updated the Terms of Service. Please visit the website to read the new terms and agree to them so you can keep using it.\n\n{site_url}",
+        "color": 0x6AA6FF,
+        "footer": {"text": brand.apply(f"Template Engine | Terms of Service version {version}")},
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        res = requests.post(f"https://discord.com/api/v10/channels/{cid}/messages", headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"},
+                            json={"embeds": [embed], "allowed_mentions": {"parse": []}}, timeout=15)
+        if res.status_code in (200, 201):
+            return True, "Posted in the notice channel."
+        print(f"[ToS Notice] Discord answered {res.status_code}: {res.text[:200]}")
+        return False, f"The update is live, but Discord refused the notice (HTTP {res.status_code}). Check the bot can send messages and embed links in that channel."
+    except Exception as e:
+        print(f"[ToS Notice Error] {e}")
+        return False, "The update is live, but the notice could not be posted. Could not reach Discord."
+
+
+@app.route("/api/owner/tos/info")
+@owner_only
+def api_owner_tos_info():
+    return jsonify({"success": True, "version": get_tos_version(fresh=True), "channel_id": get_tos_notice_channel()})
+
+
+@app.route("/api/owner/tos/channel", methods=["POST"])
+@owner_only
+def api_owner_tos_channel():
+    cid = str((request.get_json(silent=True) or {}).get("channel_id", "")).strip()
+    if cid and not _re.fullmatch(r"\d{17,20}", cid):
+        return jsonify({"success": False, "error": "A channel ID is a number with 17 to 20 digits. Leave it empty to stop posting notices."}), 400
+    _TOS_NOTICE_LOCAL["channel_id"] = cid
+    if db_settings is not None:
+        try:
+            db_settings.update_one({"_id": "tos_notice"}, {"$set": {"channel_id": cid}}, upsert=True)
+        except Exception as e:
+            print(f"[ToS Channel Save Error] {e}")
+            return jsonify({"success": False, "error": "Could not save. Please try again."}), 500
+    return jsonify({"success": True, "channel_id": cid})
 
 
 @app.route("/api/owner/tos", methods=["POST"])
 @owner_only
 def api_owner_tos_save():
+    """Save the text quietly, or publish it as a new version (everyone agrees again and a notice is posted)."""
     data = request.get_json(silent=True) or {}
     reset = bool(data.get("reset"))
+    publish = bool(data.get("publish")) and not reset
     text = "" if reset else data.get("text")
     if not reset:
         if not isinstance(text, str) or not text.strip():
@@ -3084,16 +3224,29 @@ def api_owner_tos_save():
         if len(text) > TOS_MAX_CHARS:
             return jsonify({"success": False, "error": f"Too long. The limit is {TOS_MAX_CHARS} characters; this is {len(text)}."}), 400
     _TOS_LOCAL["text"] = None if reset else text
+    version = get_tos_version(fresh=True)
     if db_settings is not None:
         try:
             if reset:
-                db_settings.delete_one({"_id": "tos"})
+                db_settings.update_one({"_id": "tos"}, {"$unset": {"text": ""}}, upsert=True)
             else:
-                db_settings.update_one({"_id": "tos"}, {"$set": {"text": text, "at": datetime.now(timezone.utc).timestamp()}}, upsert=True)
+                changes = {"text": text, "at": datetime.now(timezone.utc).timestamp()}
+                if publish:
+                    doc = db_settings.find_one_and_update({"_id": "tos"}, {"$set": changes, "$inc": {"version": 1}}, upsert=True, return_document=True)
+                    version = int(doc.get("version", 1))
+                else:
+                    db_settings.update_one({"_id": "tos"}, {"$set": changes}, upsert=True)
         except Exception as e:
             print(f"[ToS Save Error] {e}")
             return jsonify({"success": False, "error": "Could not save. Please try again."}), 500
-    return jsonify({"success": True, "text": get_tos(), "default": reset})
+    elif publish:
+        _TOS_LOCAL_VERSION["v"] += 1
+        version = _TOS_LOCAL_VERSION["v"]
+    _TOSV["at"] = 0.0
+    out = {"success": True, "text": get_tos(), "default": reset, "version": version, "published": publish}
+    if publish:
+        out["announced"], out["note"] = announce_tos_update(version, request.url_root)
+    return jsonify(out)
 
 
 @app.route("/api/submit-design", methods=["POST"])
