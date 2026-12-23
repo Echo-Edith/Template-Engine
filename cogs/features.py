@@ -1830,6 +1830,48 @@ def set_free_mode(on: bool, by: str = "") -> bool:
 LOCAL_PAYMENT_EXEMPT: set = set()
 
 
+# --------------------------------------------------------------------
+# WEBSITE BAN: /ban add, remove, list (bot owner only)
+# Banned people can not sign in to or use the website. Nothing changes for them in the bot.
+# Stored in db_settings "web_ban" with one entry per Discord ID. The website reads the same document.
+# --------------------------------------------------------------------
+LOCAL_WEB_BANS: Dict[str, dict] = {}
+
+
+def list_web_bans() -> Dict[str, dict]:
+    bans = dict(LOCAL_WEB_BANS)
+    if db_settings is not None:
+        try:
+            doc = db_settings.find_one({"_id": "web_ban"}) or {}
+            bans = {str(k): dict(v or {}) for k, v in (doc.get("users") or {}).items()}
+        except Exception as e:
+            print(f"[Web Ban Read Error] {e}")
+    return bans
+
+
+def is_web_banned(user_id) -> bool:
+    return str(user_id) in list_web_bans()
+
+
+def set_web_ban(user_id, add: bool, reason: str = "", by: str = "") -> bool:
+    uid = str(user_id)
+    if add:
+        entry = {"reason": reason[:200], "by": str(by), "at": datetime.now(timezone.utc).timestamp()}
+        LOCAL_WEB_BANS[uid] = entry
+    else:
+        LOCAL_WEB_BANS.pop(uid, None)
+    if db_settings is not None:
+        try:
+            if add:
+                db_settings.update_one({"_id": "web_ban"}, {"$set": {f"users.{uid}": entry}}, upsert=True)
+            else:
+                db_settings.update_one({"_id": "web_ban"}, {"$unset": {f"users.{uid}": ""}}, upsert=True)
+        except Exception as e:
+            print(f"[Web Ban Save Error] {e}")
+            return False
+    return True
+
+
 def list_payment_exempt() -> List[str]:
     ids = set(LOCAL_PAYMENT_EXEMPT)
     if db_settings is not None:

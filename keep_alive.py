@@ -1619,9 +1619,41 @@ def get_blacklist() -> dict:
     return data
 
 
+_WB = {"at": 0.0, "data": {}}
+
+
+def get_web_bans() -> dict:
+    """People banned from the website only by the owner's /ban command. The bot does not read this list."""
+    now = datetime.now().timestamp()
+    if now - _WB["at"] < 20:
+        return _WB["data"]
+    data = _WB["data"]
+    if db_settings is not None:
+        try:
+            doc = db_settings.find_one({"_id": "web_ban"}) or {}
+            data = dict(doc.get("users") or {})
+        except Exception as e:
+            print(f"[Web Ban Read Error] {e}")
+    _WB["at"], _WB["data"] = now, data
+    return data
+
+
+def is_web_banned(user_id) -> bool:
+    uid = str(user_id or "")
+    return bool(uid) and uid not in OWNER_IDS and uid not in HARDCODED_STAFF and uid in get_web_bans()
+
+
 def is_blocked_user(user_id) -> bool:
     uid = str(user_id or "")
-    return bool(uid) and uid not in OWNER_IDS and uid not in HARDCODED_STAFF and uid in get_blacklist()["users"]
+    if not uid or uid in OWNER_IDS or uid in HARDCODED_STAFF:
+        return False
+    return uid in get_blacklist()["users"] or is_web_banned(uid)
+
+
+BANNED_PAGE = ("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex>"
+               "<body style='font-family:system-ui,sans-serif;background:#1a1b1e;color:#f2f2f3;padding:24px;max-width:520px;margin:12vh auto'>"
+               "<h2>Access blocked</h2><p style='color:#a7a8ae'>Your account is blocked from the Template Engine website. "
+               "If you think this is a mistake, contact the staff.</p>")
 
 
 @app.before_request
@@ -2630,7 +2662,7 @@ def api_live():
 def index():
     user = session.get("user")
     if user and is_blocked_user(user.get("id")):
-        return "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><body style='font-family:monospace;background:#060f1c;color:#e6f0fa;padding:24px'><h2>Access Blocked</h2><p>Your account is blocked from Template Engine. If you think this is a mistake, contact the staff.</p>", 403
+        return BANNED_PAGE, 403
     roblox_user = session.get("roblox_user")
     is_premium = False
     if user and user.get("id") and not _web_user(user["id"]):
@@ -2738,6 +2770,9 @@ def callback():
         except Exception as e:
             print(f"[OAuth Guilds Error] {e}")
 
+        if is_web_banned(user_id):
+            session.clear()
+            return BANNED_PAGE, 403
         session.permanent = True
         remember_web_user(user_id, user_data.get("global_name") or user_data.get("username"), user_data.get("username"), avatar_url)
         session["user"] = {

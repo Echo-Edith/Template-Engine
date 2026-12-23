@@ -20,6 +20,8 @@ from cogs.features import (
     add_payment_exempt,
     remove_payment_exempt,
     list_payment_exempt,
+    list_web_bans,
+    set_web_ban,
     user_has_premium,
     SITE_THEMES,
     WEBSITE_URL,
@@ -3284,6 +3286,61 @@ class CommandsCog(commands.Cog):
     # PAYMENT EXEMPT: /exempt add, remove, list (bot owner only)
     # Exempt people build for free, even while payment is on.
     # =============================================================
+    ban_group = app_commands.Group(name="ban", description="Ban a Discord ID from the Template Engine website only (owner only).")
+
+    @staticmethod
+    def _ban_id(text: str) -> Optional[int]:
+        text = str(text or "").strip().removeprefix("<@").removesuffix(">").removeprefix("!")
+        return int(text) if re.fullmatch(r"\d{17,20}", text) else None
+
+    @ban_group.command(name="add", description="Block this Discord ID from the website. The bot is not affected.")
+    @app_commands.describe(user_id="The person's Discord ID (17 to 20 digits).", reason="Why. Only you can see it.")
+    async def web_ban_add(self, interaction: discord.Interaction, user_id: str, reason: Optional[str] = None):
+        if not await self._exempt_owner_only(interaction):
+            return
+        uid = self._ban_id(user_id)
+        if uid is None:
+            return await interaction.response.send_message(embed=embed_err("Not A Discord ID", "Paste the person's ID, a number with 17 to 20 digits."), ephemeral=True)
+        if uid == BOT_OWNER_ID or str(uid) in COMMAND_ADMINS:
+            return await interaction.response.send_message(embed=embed_err("Can't Ban Staff", "Owners and staff can't be banned from the website."), ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        already = str(uid) in list_web_bans()
+        saved = set_web_ban(uid, True, reason or "", str(interaction.user.id))
+        embed = embed_ok("Already Banned" if already else "Banned From The Website",
+                         f"<@{uid}> (`{uid}`) can no longer sign in to or use the website. They can still use the bot.")
+        embed.add_field(name="Undo", value="`/ban remove`", inline=False)
+        embed.add_field(name="Timing", value="It takes effect within about 20 seconds.", inline=False)
+        if not saved:
+            embed.add_field(name="Warning", value="It could not be saved to the database, so it may be lost when the bot restarts.", inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @ban_group.command(name="remove", description="Let this Discord ID use the website again.")
+    @app_commands.describe(user_id="The person's Discord ID.")
+    async def web_ban_remove(self, interaction: discord.Interaction, user_id: str):
+        if not await self._exempt_owner_only(interaction):
+            return
+        uid = self._ban_id(user_id)
+        if uid is None:
+            return await interaction.response.send_message(embed=embed_err("Not A Discord ID", "Paste the person's ID, a number with 17 to 20 digits."), ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        was = str(uid) in list_web_bans()
+        saved = set_web_ban(uid, False)
+        embed = embed_ok("Website Ban Removed", f"<@{uid}> can use the website again.") if was else embed_info("Not Banned", f"`{uid}` was not banned from the website.", COLOR_GRAY)
+        if not saved:
+            embed.add_field(name="Warning", value="It could not be saved to the database, so it may come back when the bot restarts.", inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @ban_group.command(name="list", description="Show everyone banned from the website.")
+    async def web_ban_list(self, interaction: discord.Interaction):
+        if not await self._exempt_owner_only(interaction):
+            return
+        bans = list_web_bans()
+        if not bans:
+            return await interaction.response.send_message(embed=embed_info("Website Bans", "Nobody is banned from the website.", COLOR_GRAY), ephemeral=True)
+        lines = [f"<@{uid}> `{uid}`" + (f": {v.get('reason')}" if v.get("reason") else "") for uid, v in list(bans.items())[:40]]
+        extra = f"\n...and {len(bans) - 40} more." if len(bans) > 40 else ""
+        await interaction.response.send_message(embed=embed_info(f"Website Bans ({len(bans)})", "\n".join(lines)[:3900] + extra, COLOR_GRAY), ephemeral=True)
+
     exempt_group = app_commands.Group(name="exempt", description="Let someone build for free even when payment is on (owner only).")
 
     @staticmethod
