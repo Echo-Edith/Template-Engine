@@ -1873,16 +1873,20 @@ def set_web_ban(user_id, add: bool, reason: str = "", by: str = "") -> bool:
 
 
 # Where the website posts "Terms of Service updated" notices. The owner sets it with /tosnotice or in the Owner Panel.
-LOCAL_TOS_NOTICE: Dict[str, str] = {"channel_id": ""}
+TOS_NOTICE_DEFAULT_CHANNEL = "1585198367137341440"   # used until the owner picks another channel or switches notices off
+LOCAL_TOS_NOTICE: Dict[str, Optional[str]] = {"channel_id": None}
 
 
 def get_tos_notice_channel() -> str:
+    """The saved channel; an explicit empty value means notices are off. Nothing saved means the default."""
     if db_settings is not None:
         try:
-            return str((db_settings.find_one({"_id": "tos_notice"}) or {}).get("channel_id") or "")
+            doc = db_settings.find_one({"_id": "tos_notice"}) or {}
+            return str(doc.get("channel_id") or "") if "channel_id" in doc else TOS_NOTICE_DEFAULT_CHANNEL
         except Exception as e:
             print(f"[ToS Channel Read Error] {e}")
-    return LOCAL_TOS_NOTICE["channel_id"]
+    v = LOCAL_TOS_NOTICE["channel_id"]
+    return TOS_NOTICE_DEFAULT_CHANNEL if v is None else v
 
 
 def set_tos_notice_channel(channel_id) -> bool:

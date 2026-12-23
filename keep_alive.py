@@ -3156,17 +3156,25 @@ def api_tos_accept():
 
 
 # ----- where the "Terms of Service updated" notice is posted -----
-_TOS_NOTICE_LOCAL = {"channel_id": ""}
+_TOS_NOTICE_LOCAL = {"channel_id": None}
+
+
+TOS_NOTICE_DEFAULT_CHANNEL = "1585198367137341440"   # used until the owner picks another channel or switches notices off
 
 
 def get_tos_notice_channel() -> str:
+    """The saved channel; an explicit empty value means the owner turned notices off. Nothing saved means the default."""
     if db_settings is not None:
         try:
-            cid = str((db_settings.find_one({"_id": "tos_notice"}) or {}).get("channel_id") or "")
-            return cid if _re.fullmatch(r"\d{17,20}", cid) else ""
+            doc = db_settings.find_one({"_id": "tos_notice"}) or {}
+            if "channel_id" in doc:
+                cid = str(doc.get("channel_id") or "")
+                return cid if _re.fullmatch(r"\d{17,20}", cid) else ""
+            return TOS_NOTICE_DEFAULT_CHANNEL
         except Exception as e:
             print(f"[ToS Channel Read Error] {e}")
-    return _TOS_NOTICE_LOCAL["channel_id"]
+    v = _TOS_NOTICE_LOCAL["channel_id"]
+    return TOS_NOTICE_DEFAULT_CHANNEL if v is None else v
 
 
 def announce_tos_update(version: int, site_url: str):
