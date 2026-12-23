@@ -2274,7 +2274,8 @@ def security_gate():
                 if sec_over("ai_global", sec_count("ai_all", 600)):
                     sec_global("ai_global", "The AI tools were used very often by many people.")
             elif path == "/api/submit-design" and uid:
-                if sec_over("submit_spam", sec_count(f"submit:{uid}", 600)):
+                # A person the submission limit is already holding back isn't spamming, so those clicks don't count here.
+                if not cooldown_wait(uid) and sec_over("submit_spam", sec_count(f"submit:{uid}", 600)):
                     sec_trip("submit_spam", "user", uid, "One account submitted designs too often.", (_web_user(uid) or {}).get("name", ""))
                 sid = str((request.get_json(silent=True) or {}).get("target_server_id", ""))[:20]
                 if sid.isdigit() and sec_over("same_server", sec_count_unique(f"srv:{sid}", 3600, uid) - 1 + 1):
@@ -2880,6 +2881,221 @@ def edit_blueprint_endpoint():
         return jsonify({"success": False, "error": f"Edit failed: {str(e)}"}), 500
 
 
+# =====================================================================
+# SUBMIT COOLDOWN: one person can submit at most "max" designs in "minutes" minutes.
+# The owner sets both numbers in the Owner Panel (Rules tab). max = 0 turns the limit off.
+# Owner and staff are never limited. Submission times are kept in the database, because a
+# serverless host forgets anything kept only in memory.
+# =====================================================================
+COOLDOWN_DEFAULT = {"max": 3, "minutes": 10}
+COOLDOWN_LIMITS = {"max": (0, 100), "minutes": (1, 1440)}
+_COOLDOWN_LOCAL = {}
+
+
+def get_submit_cooldown() -> dict:
+    cfg = dict(COOLDOWN_DEFAULT)
+    if db_settings is not None:
+        try:
+            doc = db_settings.find_one({"_id": "submit_cooldown"}) or {}
+            for key, (lo, hi) in COOLDOWN_LIMITS.items():
+                v = doc.get(key)
+                if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
+                    cfg[key] = v
+        except Exception as e:
+            print(f"[Cooldown Read Error] {e}")
+    return cfg
+
+
+def _fmt_wait(seconds: int) -> str:
+    seconds = max(1, int(seconds))
+    m, sec = divmod(seconds, 60)
+    h, m = divmod(m, 60)
+    parts = []
+    if h:
+        parts.append(f"{h} hour{'s' if h != 1 else ''}")
+    if m:
+        parts.append(f"{m} minute{'s' if m != 1 else ''}")
+    if sec and not h:
+        parts.append(f"{sec} second{'s' if sec != 1 else ''}")
+    return " ".join(parts)
+
+
+def cooldown_wait(user_id: str) -> int:
+    """Seconds this person still has to wait, or 0 if they can submit now. Changes nothing."""
+    uid = str(user_id)
+    if uid in OWNER_IDS or uid in HARDCODED_STAFF:
+        return 0
+    cfg = get_submit_cooldown()
+    if cfg["max"] <= 0:
+        return 0
+    now = datetime.now().timestamp()
+    window = cfg["minutes"] * 60
+    try:
+        if db_settings is not None:
+            stamps = (db_settings.find_one({"_id": f"subs:{uid}"}) or {}).get("ts") or []
+        else:
+            stamps = _COOLDOWN_LOCAL.get(uid, [])
+    except Exception:
+        return 0
+    recent = sorted(float(t) for t in stamps if now - float(t) < window)
+    return int(recent[len(recent) - cfg["max"]] + window - now) + 1 if len(recent) >= cfg["max"] else 0
+
+
+def cooldown_take(user_id: str):
+    """Reserves one submission. Returns (True, stamp) or (False, seconds_to_wait)."""
+    uid = str(user_id)
+    if uid in OWNER_IDS or uid in HARDCODED_STAFF:
+        return True, None
+    cfg = get_submit_cooldown()
+    if cfg["max"] <= 0:
+        return True, None
+    now = datetime.now().timestamp()
+    window = cfg["minutes"] * 60
+    if db_settings is not None:
+        try:
+            doc = db_settings.find_one({"_id": f"subs:{uid}"}) or {}
+            recent = sorted(float(t) for t in (doc.get("ts") or []) if now - float(t) < window)
+            if len(recent) >= cfg["max"]:
+                return False, int(recent[len(recent) - cfg["max"]] + window - now) + 1
+            recent.append(now)
+            db_settings.update_one({"_id": f"subs:{uid}"}, {"$set": {"ts": recent[-100:]}}, upsert=True)
+            return True, now
+        except Exception as e:
+            print(f"[Cooldown Error] {e}")
+    recent = sorted(t for t in _COOLDOWN_LOCAL.get(uid, []) if now - t < window)
+    if len(recent) >= cfg["max"]:
+        return False, int(recent[len(recent) - cfg["max"]] + window - now) + 1
+    recent.append(now)
+    _COOLDOWN_LOCAL[uid] = recent[-100:]
+    return True, now
+
+
+def cooldown_refund(user_id: str, stamp):
+    """Gives the reservation back when the design could not be delivered."""
+    if stamp is None:
+        return
+    uid = str(user_id)
+    try:
+        if db_settings is not None:
+            db_settings.update_one({"_id": f"subs:{uid}"}, {"$pull": {"ts": stamp}})
+        elif uid in _COOLDOWN_LOCAL and stamp in _COOLDOWN_LOCAL[uid]:
+            _COOLDOWN_LOCAL[uid].remove(stamp)
+    except Exception as e:
+        print(f"[Cooldown Refund Error] {e}")
+
+
+@app.route("/api/owner/cooldown")
+@owner_only
+def api_owner_cooldown():
+    return jsonify({"success": True, "cooldown": get_submit_cooldown(), "limits": COOLDOWN_LIMITS})
+
+
+@app.route("/api/owner/cooldown", methods=["POST"])
+@owner_only
+def api_owner_cooldown_save():
+    data = request.get_json(silent=True) or {}
+    cfg = {}
+    for key, (lo, hi) in COOLDOWN_LIMITS.items():
+        v = data.get(key)
+        if isinstance(v, bool) or not isinstance(v, int) or not (lo <= v <= hi):
+            label = "Designs" if key == "max" else "Minutes"
+            return jsonify({"success": False, "error": f"{label} must be a whole number from {lo} to {hi}."}), 400
+        cfg[key] = v
+    if db_settings is None:
+        return jsonify({"success": False, "error": "No database is connected, so this can't be saved."}), 503
+    try:
+        db_settings.update_one({"_id": "submit_cooldown"}, {"$set": cfg}, upsert=True)
+    except Exception as e:
+        print(f"[Cooldown Save Error] {e}")
+        return jsonify({"success": False, "error": "Could not save. Please try again."}), 500
+    return jsonify({"success": True, "cooldown": get_submit_cooldown()})
+
+
+# =====================================================================
+# TERMS OF SERVICE: shown inside the site (no page reload). The owner edits the text in the Owner Panel.
+# Plain text only. "# Heading" lines and "- bullet" lines are the only formatting, and the page escapes everything.
+# =====================================================================
+TOS_MAX_CHARS = 20000
+TOS_DEFAULT = """# Terms of Service
+
+By signing in to or using Template Engine, you agree to these terms.
+
+# What Template Engine does
+Template Engine designs Discord server layouts and builds them with the Template Engine bot. You are responsible for what you ask it to build and for the servers you use it on.
+
+# Your account
+- You sign in with Discord. We keep your Discord ID, username and avatar to run the site.
+- Keep your account to yourself. You are responsible for what is done with it.
+- You must follow the Discord Terms of Service and Community Guidelines.
+
+# What you can't do
+- Use Template Engine on a server you do not own or manage.
+- Build servers that break the law, harass people or share harmful content.
+- Try to break, overload or get around the site, its limits or its payments.
+- Submit designs faster than the submission limit allows.
+
+# Your designs
+You own the designs you create. We keep them so you can open them later. Designs you choose to share can be seen by anyone with the link.
+
+# Payments and TE Premium
+Some builds cost server points or need TE Premium. When payment is switched on, a build starts only after payment is confirmed. Free periods can start or stop at any time.
+
+# Limits and availability
+Some features have limits, such as how many designs you can submit in a short time. We can change limits, pause the site for maintenance, or change or remove features at any time.
+
+# Blocks and bans
+We can block a person or a server from Template Engine, or from the website only, if these terms are broken.
+
+# Changes to these terms
+We can update these terms. If you keep using Template Engine after a change, you accept the new terms.
+
+# Contact
+Questions? Ask the staff in the Template Engine Discord server.
+"""
+_TOS_LOCAL = {"text": None}
+
+
+def get_tos() -> str:
+    if db_settings is not None:
+        try:
+            text = (db_settings.find_one({"_id": "tos"}) or {}).get("text")
+            if isinstance(text, str) and text.strip():
+                return text
+        except Exception as e:
+            print(f"[ToS Read Error] {e}")
+    return _TOS_LOCAL["text"] or TOS_DEFAULT
+
+
+@app.route("/api/tos")
+def api_tos():
+    return jsonify({"success": True, "text": get_tos()})
+
+
+@app.route("/api/owner/tos", methods=["POST"])
+@owner_only
+def api_owner_tos_save():
+    data = request.get_json(silent=True) or {}
+    reset = bool(data.get("reset"))
+    text = "" if reset else data.get("text")
+    if not reset:
+        if not isinstance(text, str) or not text.strip():
+            return jsonify({"success": False, "error": "The Terms of Service can't be empty."}), 400
+        text = text.replace("\r\n", "\n").strip()
+        if len(text) > TOS_MAX_CHARS:
+            return jsonify({"success": False, "error": f"Too long. The limit is {TOS_MAX_CHARS} characters; this is {len(text)}."}), 400
+    _TOS_LOCAL["text"] = None if reset else text
+    if db_settings is not None:
+        try:
+            if reset:
+                db_settings.delete_one({"_id": "tos"})
+            else:
+                db_settings.update_one({"_id": "tos"}, {"$set": {"text": text, "at": datetime.now(timezone.utc).timestamp()}}, upsert=True)
+        except Exception as e:
+            print(f"[ToS Save Error] {e}")
+            return jsonify({"success": False, "error": "Could not save. Please try again."}), 500
+    return jsonify({"success": True, "text": get_tos(), "default": reset})
+
+
 @app.route("/api/submit-design", methods=["POST"])
 def submit_design_endpoint():
     user = session.get("user")
@@ -2898,6 +3114,13 @@ def submit_design_endpoint():
     target_server_id = str(target_server_id).strip()
     if target_server_id in get_blacklist()["guilds"]:
         return jsonify({"success": False, "error": "This server is blocked from using Template Engine."}), 403
+    ok, took = cooldown_take(user_id)
+    if not ok:
+        cfg = get_submit_cooldown()
+        return jsonify({
+            "success": False, "retry_after": took,
+            "error": f"You can submit {cfg['max']} design{'s' if cfg['max'] != 1 else ''} every {cfg['minutes']} minute{'s' if cfg['minutes'] != 1 else ''}. Try again in {_fmt_wait(took)}."
+        }), 429
     prompt_text = payload.get("prompt", "No prompt description provided.")
     server_name = payload.get("server_name", "Custom Server")
 
@@ -2978,6 +3201,7 @@ def submit_design_endpoint():
             print(f"[Discord Log Exception] {e}")
 
     if not delivered:
+        cooldown_refund(user_id, took)  # a failed delivery doesn't use up one of their submissions
         return jsonify({
             "success": False,
             "error": f"Your design was not sent. {delivery_error} Please try again later."

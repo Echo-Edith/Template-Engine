@@ -1002,6 +1002,15 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 #live-lock h2 { margin:0 0 10px; color:var(--accent-gold); text-transform:uppercase; letter-spacing:.08em; font-size:1.2rem; }
 #live-banner { position:fixed; left:50%; top:12px; transform:translateX(-50%); width:min(calc(100vw - 24px), 520px); z-index:9998; display:none; align-items:center; gap:10px; justify-content:space-between; padding:10px 12px; background:var(--panel-bg); color:var(--text-title); border:2px solid var(--accent-gold); box-shadow:4px 4px 0 rgba(0,0,0,.4); font-size:.85rem; }
 #live-banner.show { display:flex; }
+#page-tos .tos-card { text-align:left; padding: 22px 20px; }
+#page-tos .tos-body { max-width: 62ch; margin: 0 auto; line-height: 1.6; font-size: 0.95rem; }
+#page-tos .tos-body h2 { font-size: 1.05rem; font-weight: 600; line-height: 1.3; margin: 24px 0 6px; color: var(--text-main, #f2f2f3); text-align: left; }
+#page-tos .tos-body h2:first-child { margin-top: 0; }
+#page-tos .tos-body p { margin: 0 0 12px; color: var(--text-sub); text-align: left; font-size: 0.95rem; }
+#page-tos .tos-body ul { margin: 0 0 12px; padding: 0 0 0 22px; list-style: disc; color: var(--text-sub); text-align: left; }
+#page-tos .tos-body li { margin: 0 0 6px; padding-left: 2px; }
+.tos-note { margin: 14px 0 0; font-size: 0.8rem; line-height: 1.4; color: var(--text-sub); text-align: center; }
+.tos-note a, .tos-inline { color: var(--accent-purple); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 </style>
 <style>
 {{ skin_css|safe }}
@@ -1070,6 +1079,7 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <button id="verify-continue-btn" class="btn-glass {% if is_premium %}btn-premium{% endif %}" disabled onclick="proceedToGenerator()">
 <span id="continue-btn-label">Log In to Continue</span> <i class="fa-solid fa-arrow-right"></i>
 </button>
+<p class="tos-note">By continuing you agree to the <a href="#" class="tos-inline" onclick="openTos(); return false;">Terms of Service</a>.</p>
 {% if user %}
 <div class="landing-links">
 <button class="btn-glass btn-secondary-link" onclick="openWizard()" style="grid-column:1 / -1;"><i class="fa-solid fa-wand-magic-sparkles"></i> Setup Wizard</button>
@@ -1322,6 +1332,13 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 .own-note { font-size:0.75rem; color: var(--text-sub); margin-top:6px; }
 </style>
 {% endif %}
+<!-- PAGE: TERMS OF SERVICE (an in-site page: it swaps the view with navigateTo, the address and the site stay the same) -->
+<div id="page-tos" class="page">
+<div class="brand-header"><h1>Terms of Service</h1></div>
+<div class="editor-card tos-card"><div id="tos-body" class="tos-body" aria-live="polite">Loading...</div></div>
+<button type="button" class="btn-glass btn-secondary-link" onclick="closeTos()"><i class="fa-solid fa-arrow-left"></i> Back</button>
+</div>
+
 {% if is_owner %}
 <!-- PAGE: OWNER PANEL (only the owner gets this HTML at all) -->
 <div id="page-owner" class="page">
@@ -1336,6 +1353,7 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <button class="btn-glass btn-secondary-link" data-tab="shop">Shop</button>
 <button class="btn-glass btn-secondary-link" data-tab="rebrand">Rebrand</button>
 <button class="btn-glass btn-secondary-link" data-tab="security">Security</button>
+<button class="btn-glass btn-secondary-link" data-tab="rules">Rules</button>
 </div>
 
 
@@ -1437,6 +1455,21 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <p class="own-note">Items from <code>/shop</code>. A new price works at once in Discord and on the website.</p><div id="shop-discord"></div></div>
 <div class="editor-card"><div class="label-heading">Website themes</div><div id="shop-skins"></div></div>
 <div class="editor-card"><div class="label-heading">Name colors</div><div id="shop-colors"></div></div>
+</div>
+
+<div class="own-sec" id="own-rules">
+<div class="editor-card"><div class="label-heading">Submission limit</div>
+<p class="own-note">How many designs one person can submit in a time window. Owner and staff are never limited. Set designs to 0 to turn the limit off.</p>
+<div class="own-row"><input class="form-control" id="rl-max" type="number" min="0" max="100" inputmode="numeric" placeholder="Designs"><span class="own-small">designs every</span><input class="form-control" id="rl-min" type="number" min="1" max="1440" inputmode="numeric" placeholder="Minutes"><span class="own-small">minutes</span></div>
+<button class="btn-glass" id="rl-save" onclick="rulesSaveCooldown()" style="margin-top:8px;">Save limit</button>
+<div class="own-note" id="rl-note" style="margin-top:6px;"></div>
+</div>
+<div class="editor-card"><div class="label-heading">Terms of Service</div>
+<p class="own-note">This is the text people see on the Terms of Service page. Plain text only. A line that starts with "# " is a heading and a line that starts with "- " is a bullet. A blank line starts a new paragraph.</p>
+<textarea class="form-control" id="tos-edit" rows="16" maxlength="20000" spellcheck="true" style="min-height:260px; resize:vertical; font-family:inherit;"></textarea>
+<div class="own-note" id="tos-count" style="margin-top:4px;"></div>
+<div class="own-row" style="margin-top:8px;"><button class="btn-glass" id="tos-save" onclick="rulesSaveTos()">Save Terms</button><button class="btn-glass btn-secondary-link" onclick="openTos()">Preview</button><button class="btn-glass btn-secondary-link" onclick="rulesResetTos()">Use default</button></div>
+</div>
 </div>
 
 <div class="own-sec" id="own-rebrand">
@@ -1660,6 +1693,7 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <button id="submit-design-btn" class="btn-glass {% if is_premium %}btn-premium{% endif %}" onclick="handleInitialSubmitClick()">
 <i class="fa-solid fa-paper-plane"></i> <span id="submit-btn-label">Submit Design</span>
 </button>
+<p class="tos-note">By submitting you agree to the <a href="#" class="tos-inline" onclick="openTos(); return false;">Terms of Service</a>.</p>
 <div class="page-nav" style="grid-template-columns: 1fr;">
 <button class="btn-glass btn-secondary" onclick="navigateTo('page-permissions')"><i class="fa-solid fa-arrow-left"></i> <span>Previous</span></button>
 </div>
@@ -2679,6 +2713,40 @@ const SHELL_OPEN = {'page-landing': () => navigateTo('page-landing'), 'page-temp
 function shellGo(pageId) { if (SHELL_OPEN[pageId]) SHELL_OPEN[pageId](); }
 
 
+// ---------- Terms of Service (an in-site page) ----------
+let TOS_BACK = 'page-landing';
+function tosRender(text) {
+    // Everything is escaped first. Only "# heading", "- bullet" and paragraphs are turned into tags.
+    const out = []; let list = [], para = [];
+    const flushP = () => { if (para.length) { out.push('<p>' + para.join('<br>') + '</p>'); para = []; } };
+    const flushL = () => { if (list.length) { out.push('<ul>' + list.map(x => '<li>' + x + '</li>').join('') + '</ul>'); list = []; } };
+    String(text || '').replace(/\r/g, '').split('\n').forEach(raw => {
+        const line = raw.trim();
+        if (!line) { flushP(); flushL(); return; }
+        let m;
+        if ((m = line.match(/^#{1,3}\s+(.+)$/))) { flushP(); flushL(); out.push('<h2>' + escapeHtml(m[1]) + '</h2>'); }
+        else if ((m = line.match(/^[-*]\s+(.+)$/))) { flushP(); list.push(escapeHtml(m[1])); }
+        else { flushL(); para.push(escapeHtml(line)); }
+    });
+    flushP(); flushL();
+    return out.join('');
+}
+async function tosLoad() {
+    const box = document.getElementById('tos-body');
+    try {
+        const r = await fetch('/api/tos'); const j = await r.json();
+        box.innerHTML = j.success ? tosRender(j.text) : 'Could not load the Terms of Service.';
+        // the page already has a big title, so a first "# Terms of Service" heading would repeat it
+        const first = box.firstElementChild; if (first && first.tagName === 'H2' && /^terms of service$/i.test(first.textContent.trim())) first.remove();
+    } catch (e) { box.textContent = 'Could not load the Terms of Service. Check your connection and try again.'; }
+}
+function openTos() {
+    const cur = document.body.dataset.page;
+    if (cur && cur !== 'page-tos') TOS_BACK = cur;
+    navigateTo('page-tos'); tosLoad();
+}
+function closeTos() { navigateTo(TOS_BACK && document.getElementById(TOS_BACK) ? TOS_BACK : 'page-landing'); }
+
 function navigateTo(pageId) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     const targetPage = document.getElementById(pageId);
@@ -3439,6 +3507,49 @@ function rbPreview() {
     const n = document.getElementById('rb-name').value.trim() || '...', sh = document.getElementById('rb-short').value.trim() || '...', t = document.getElementById('rb-tag').value.trim() || '...';
     document.getElementById('rb-preview').innerHTML = '<b>' + escapeHtml(n) + '</b> | ' + escapeHtml(t) + '<br>Get ' + escapeHtml(sh) + ' Premium &bull; ' + escapeHtml(sh) + ' Points<br><small>Embed footer: ' + escapeHtml(n) + ' Account Management</small>';
 }
+
+// ---------- Owner Panel: Rules tab (submission limit + Terms of Service) ----------
+async function rulesLoad() {
+    const c = await ownApi('/api/owner/cooldown');
+    if (c.error) { ownMsg(c.error, false); } else {
+        document.getElementById('rl-max').value = c.cooldown.max;
+        document.getElementById('rl-min').value = c.cooldown.minutes;
+        rulesNote(c.cooldown);
+    }
+    const t = await ownApi('/api/tos');
+    if (t.success) { document.getElementById('tos-edit').value = t.text; tosCount(); }
+}
+function rulesNote(c) {
+    document.getElementById('rl-note').textContent = c.max === 0 ? 'The limit is off.' : 'Now: ' + c.max + ' design' + (c.max === 1 ? '' : 's') + ' every ' + c.minutes + ' minute' + (c.minutes === 1 ? '' : 's') + ' per person.';
+}
+function tosCount() { const n = document.getElementById('tos-edit').value.length; document.getElementById('tos-count').textContent = n + ' / 20000 characters'; }
+document.getElementById('tos-edit').addEventListener('input', tosCount);
+async function rulesSaveCooldown() {
+    const btn = document.getElementById('rl-save'); if (btn.disabled) return;
+    const max = parseInt(document.getElementById('rl-max').value, 10), minutes = parseInt(document.getElementById('rl-min').value, 10);
+    if (isNaN(max) || isNaN(minutes)) { ownMsg('Enter both numbers.', false); return; }
+    btn.disabled = true; btn.classList.add('is-loading');
+    try {
+        const r = await ownApi('/api/owner/cooldown', {max, minutes});
+        ownMsg(r.success ? 'Limit saved.' : (r.error || 'Failed.'), !!r.success);
+        if (r.success) rulesNote(r.cooldown);
+    } finally { btn.disabled = false; btn.classList.remove('is-loading'); }
+}
+async function rulesSaveTos() {
+    const btn = document.getElementById('tos-save'); if (btn.disabled) return;
+    btn.disabled = true; btn.classList.add('is-loading');
+    try {
+        const r = await ownApi('/api/owner/tos', {text: document.getElementById('tos-edit').value});
+        ownMsg(r.success ? 'Terms of Service saved.' : (r.error || 'Failed.'), !!r.success);
+    } finally { btn.disabled = false; btn.classList.remove('is-loading'); }
+}
+async function rulesResetTos() {
+    if (!confirm('Replace your text with the default Terms of Service?')) return;
+    const r = await ownApi('/api/owner/tos', {reset: true});
+    ownMsg(r.success ? 'Default Terms of Service restored.' : (r.error || 'Failed.'), !!r.success);
+    if (r.success) { document.getElementById('tos-edit').value = r.text; tosCount(); }
+}
+
 async function rbLoad() {
     const j = await ownApi('/api/owner/brand');
     if (j.error) { ownMsg(j.error, false); return; }
@@ -3508,6 +3619,7 @@ async function secSave() {
     ownMsg(r.success ? 'Security settings saved.' : (r.error || 'Failed.'), !!r.success);
     secLoad(false);
 }
+
 function openOwner() { navigateTo('page-owner'); ownRefresh(); ownTab('overview'); }
 function ownTab(name) {
     document.querySelectorAll('#own-tabs button').forEach(b => { const on = b.dataset.tab === name; b.classList.toggle('on', on); b.classList.toggle('btn-secondary-link', !on); });
@@ -3518,6 +3630,7 @@ function ownTab(name) {
     if (name === 'blocked') ownLoadBlocked();
     if (name === 'shop') shopLoad();
     if (name === 'rebrand') rbLoad();
+    if (name === 'rules') rulesLoad();
     if (name === 'overview') ownHeistLoad();
     clearInterval(SEC.timer);
     if (name === 'security') { secLoad(false); SEC.timer = setInterval(() => secLoad(true), 10000); }
