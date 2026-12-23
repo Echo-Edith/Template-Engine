@@ -277,3 +277,8 @@ html[data-design="charcoal"] body.has-shell .site-foot { padding-left: 280px; pa
   html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
   html[data-design="charcoal"] .site-foot, html[data-design="charcoal"] body.has-shell .site-foot { bottom: calc(84px + env(safe-area-inset-bottom)); padding: 0 14px; }
 }
+
+/* "Did you add the bot?" pop-up: the Continue button is plainly gray and unclickable until the 5 second wait ends */
+html[data-design="charcoal"] #bot-notice-close-btn:disabled { background: rgba(255, 255, 255, 0.07) !important; background-image: none !important; color: var(--text-muted) !important;
+  border-color: var(--line) !important; box-shadow: none !important; text-shadow: none !important; filter: grayscale(1); opacity: 0.7; cursor: not-allowed; }
+html[data-design="charcoal"] #bot-notice-close-btn { transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease; }

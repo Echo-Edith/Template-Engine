@@ -5,7 +5,7 @@ import json
 import re
 import asyncio
 import requests
-from flask import Flask, render_template, request, jsonify, session, redirect, url_for, abort, render_template_string, g
+from flask import Flask, render_template, request, jsonify, session, redirect, url_for, abort, render_template_string, g, make_response
 from pymongo import MongoClient
 
 # Import ai_brain module
@@ -3128,6 +3128,81 @@ def tos_gate():
     if path.startswith(_TOS_OPEN_PATHS) or path.startswith("/api/owner/") or tos_accepted():
         return None
     return jsonify({"success": False, "tos_required": True, "error": "Please read and agree to the updated Terms of Service to keep using Template Engine."}), 403
+
+
+# ---------- /terms: the Terms of Service as a page of its own (opens in a new tab, and Discord can unfurl the link) ----------
+def _tos_blocks(text: str) -> list:
+    """Turns the owner's plain text into [("h", str), ("p", [lines]), ("ul", [items])]. Nothing here is HTML; Jinja escapes it."""
+    out, para, items = [], [], []
+    def flush():
+        nonlocal para, items
+        if para:
+            out.append(("p", para)); para = []
+        if items:
+            out.append(("ul", items)); items = []
+    for raw in str(text or "").replace("\r", "").split("\n"):
+        line = raw.strip()
+        if not line:
+            flush(); continue
+        m = _re.match(r"^#{1,3}\s+(.+)$", line)
+        b = _re.match(r"^[-*]\s+(.+)$", line)
+        if m:
+            flush(); out.append(("h", m.group(1)))
+        elif b:
+            if para:
+                out.append(("p", para)); para = []
+            items.append(b.group(1))
+        else:
+            if items:
+                out.append(("ul", items)); items = []
+            para.append(line)
+    flush()
+    if out and out[0][0] == "h" and out[0][1].strip().lower() == "terms of service":
+        out.pop(0)                                   # the page already has this as its title
+    return out
+
+
+TERMS_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terms of Service - Template Engine</title>
+<meta name="description" content="{{ summary }}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Template Engine">
+<meta property="og:title" content="Terms of Service - Template Engine"><meta property="og:description" content="{{ summary }}">
+<meta name="theme-color" content="#1a1b1e">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+<style>
+:root{--bg:#1a1b1e;--panel:#222327;--edge:#36373d;--text:#f2f2f3;--sub:#a7a8ae;--acc:#6aa6ff;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:"Geist",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.65;padding:16px}
+.wrap{max-width:720px;margin:0 auto;border:1px solid var(--edge);border-radius:16px;background:var(--panel);padding:28px}
+h1{margin:0;font-size:1.6rem;font-weight:600;letter-spacing:-.02em}.sub{color:var(--sub);font-size:.82rem;margin:4px 0 22px}
+h2{margin:26px 0 6px;font-size:1.05rem;font-weight:600;line-height:1.3}p{margin:0 0 12px;color:var(--sub)}ul{margin:0 0 12px;padding-left:22px;color:var(--sub)}li{margin:0 0 6px}
+.foot{margin-top:28px;padding-top:16px;border-top:1px solid var(--edge);text-align:center}.foot a{color:var(--sub);font-size:.82rem}.foot a:hover{color:var(--text)}
+a:focus-visible{outline:2px solid #8dbcff;outline-offset:2px}
+@media (max-width:480px){.wrap{padding:20px 16px}h1{font-size:1.4rem}}
+</style></head><body><main class="wrap">
+<h1>Terms of Service</h1>
+<div class="sub">Template Engine{% if version %} | Version {{ version }}{% endif %}{% if updated %} | Updated {{ updated }}{% endif %}</div>
+{% for kind, val in blocks %}{% if kind == "h" %}<h2>{{ val }}</h2>{% elif kind == "ul" %}<ul>{% for i in val %}<li>{{ i }}</li>{% endfor %}</ul>{% else %}<p>{% for l in val %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}{% endfor %}
+<div class="foot"><a href="/">Open Template Engine</a></div></main></body></html>"""
+
+
+@app.route("/terms")
+def terms_page():
+    text = get_tos()
+    blocks = _tos_blocks(text)
+    first = next((v for k, v in blocks if k == "p"), None)
+    summary = (" ".join(first) if first else "The Terms of Service for Template Engine.")[:200]
+    updated = ""
+    if db_settings is not None:
+        try:
+            at = (db_settings.find_one({"_id": "tos"}) or {}).get("at")
+            if isinstance(at, (int, float)):
+                updated = datetime.fromtimestamp(at, timezone.utc).strftime("%d %b %Y")
+        except Exception as e:
+            print(f"[Terms Read Error] {e}")
+    resp = make_response(render_template_string(TERMS_PAGE, blocks=blocks, summary=summary, version=get_tos_version(), updated=updated))
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.route("/api/tos")

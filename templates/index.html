@@ -1002,13 +1002,12 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 #live-lock h2 { margin:0 0 10px; color:var(--accent-gold); text-transform:uppercase; letter-spacing:.08em; font-size:1.2rem; }
 #live-banner { position:fixed; left:50%; top:12px; transform:translateX(-50%); width:min(calc(100vw - 24px), 520px); z-index:9998; display:none; align-items:center; gap:10px; justify-content:space-between; padding:10px 12px; background:var(--panel-bg); color:var(--text-title); border:2px solid var(--accent-gold); box-shadow:4px 4px 0 rgba(0,0,0,.4); font-size:.85rem; }
 #live-banner.show { display:flex; }
-#page-tos .tos-card { text-align:left; padding: 22px 20px; }
-:is(#page-tos, #tos-gate) .tos-body { max-width: 62ch; margin: 0 auto; line-height: 1.6; font-size: 0.95rem; }
-:is(#page-tos, #tos-gate) .tos-body h2 { font-size: 1.05rem; font-weight: 600; line-height: 1.3; margin: 24px 0 6px; color: var(--text-main, #f2f2f3); text-align: left; }
-:is(#page-tos, #tos-gate) .tos-body h2:first-child { margin-top: 0; }
-:is(#page-tos, #tos-gate) .tos-body p { margin: 0 0 12px; color: var(--text-sub); text-align: left; font-size: 0.95rem; }
-:is(#page-tos, #tos-gate) .tos-body ul { margin: 0 0 12px; padding: 0 0 0 22px; list-style: disc; color: var(--text-sub); text-align: left; }
-:is(#page-tos, #tos-gate) .tos-body li { margin: 0 0 6px; padding-left: 2px; }
+#tos-gate .tos-body { max-width: 62ch; margin: 0 auto; line-height: 1.6; font-size: 0.95rem; }
+#tos-gate .tos-body h2 { font-size: 1.05rem; font-weight: 600; line-height: 1.3; margin: 24px 0 6px; color: var(--text-main, #f2f2f3); text-align: left; }
+#tos-gate .tos-body h2:first-child { margin-top: 0; }
+#tos-gate .tos-body p { margin: 0 0 12px; color: var(--text-sub); text-align: left; font-size: 0.95rem; }
+#tos-gate .tos-body ul { margin: 0 0 12px; padding: 0 0 0 22px; list-style: disc; color: var(--text-sub); text-align: left; }
+#tos-gate .tos-body li { margin: 0 0 6px; padding-left: 2px; }
 .tos-gate { display: none; position: fixed; inset: 0; z-index: 2000; align-items: center; justify-content: center; padding: 16px; background: rgba(7, 8, 10, 0.86); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .tos-gate.open { display: flex; }
 body.tos-locked { overflow: hidden; }
@@ -1339,13 +1338,6 @@ body.tos-locked { overflow: hidden; }
 .own-note { font-size:0.75rem; color: var(--text-sub); margin-top:6px; }
 </style>
 {% endif %}
-<!-- PAGE: TERMS OF SERVICE (an in-site page: it swaps the view with navigateTo, the address and the site stay the same) -->
-<div id="page-tos" class="page">
-<div class="brand-header"><h1>Terms of Service</h1></div>
-<div class="editor-card tos-card"><div id="tos-body" class="tos-body" aria-live="polite">Loading...</div></div>
-<button type="button" class="btn-glass btn-secondary-link" onclick="closeTos()"><i class="fa-solid fa-arrow-left"></i> Back</button>
-</div>
-
 {% if is_owner %}
 <!-- PAGE: OWNER PANEL (only the owner gets this HTML at all) -->
 <div id="page-owner" class="page">
@@ -1481,7 +1473,7 @@ body.tos-locked { overflow: hidden; }
 <div class="own-note" id="tos-count" style="margin-top:4px;"></div>
 <div class="own-row" style="margin-top:8px;"><button class="btn-glass btn-secondary-link" id="tos-save" onclick="rulesSaveTos(false)">Save quietly</button><button class="btn-glass" id="tos-publish" onclick="rulesSaveTos(true)">Publish update</button></div>
 <p class="own-note" style="margin-top:6px;"><b>Save quietly</b> fixes a typo and nobody is asked again. <b>Publish update</b> makes everyone agree to the new version before they can keep using the site, and posts a notice in the channel below.</p>
-<div class="own-row" style="margin-top:4px;"><button class="btn-glass btn-secondary-link" onclick="openTos()">Preview</button><button class="btn-glass btn-secondary-link" onclick="rulesResetTos()">Use default text</button></div>
+<div class="own-row" style="margin-top:4px;"><a class="btn-glass btn-secondary-link" href="/terms" target="_blank" rel="noopener" style="text-align:center;text-decoration:none;">Preview in new tab</a><button class="btn-glass btn-secondary-link" onclick="rulesResetTos()">Use default text</button></div>
 </div>
 <div class="editor-card"><div class="label-heading">Update notice channel</div>
 <p class="own-note">When you publish an update, the bot posts "Terms of Service updated" here and asks people to visit the website. You can also run <code>/tosnotice</code> in the channel you want. Leave this empty to post nothing.</p>
@@ -2730,7 +2722,6 @@ function shellGo(pageId) { if (SHELL_OPEN[pageId]) SHELL_OPEN[pageId](); }
 
 
 // ---------- Terms of Service (an in-site page) ----------
-let TOS_BACK = 'page-landing';
 function tosRender(text) {
     // Everything is escaped first. Only "# heading", "- bullet" and paragraphs are turned into tags.
     const out = []; let list = [], para = [];
@@ -2755,10 +2746,6 @@ async function tosFill(box) {
     // the page already has a big title, so a first "# Terms of Service" heading would repeat it
     const first = box.firstElementChild; if (first && first.tagName === 'H2' && /^terms of service$/i.test(first.textContent.trim())) first.remove();
     return j.version || 0;
-}
-async function tosLoad() {
-    const box = document.getElementById('tos-body');
-    try { await tosFill(box); } catch (e) { box.textContent = 'Could not load the Terms of Service. Check your connection and try again.'; }
 }
 let TOS_GATE_V = 0;
 async function tosGateShow() {
@@ -2791,13 +2778,6 @@ async function tosGateAgree() {
         return res;
     };
 })();
-function openTos() {
-    const cur = document.body.dataset.page;
-    if (cur && cur !== 'page-tos') TOS_BACK = cur;
-    navigateTo('page-tos'); tosLoad();
-}
-function closeTos() { navigateTo(TOS_BACK && document.getElementById(TOS_BACK) ? TOS_BACK : 'page-landing'); }
-
 function navigateTo(pageId) {
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     const targetPage = document.getElementById(pageId);
@@ -3921,13 +3901,14 @@ async function ownLoadPremium() {
 <p class="tos-gate-sub">Please read the terms and agree to keep using Template Engine. You will only see this again when the terms change.</p>
 <div id="tos-gate-body" class="tos-body" tabindex="0">Loading...</div>
 <div id="tos-gate-msg" class="tos-gate-msg" role="alert"></div>
+<a href="/terms" target="_blank" rel="noopener" class="tos-gate-leave">Open the Terms of Service in a new tab</a>
 <button type="button" id="tos-gate-agree" class="btn-glass" onclick="tosGateAgree()">I agree</button>
 {% if user %}<a href="/logout" class="tos-gate-leave">I do not agree. Log out</a>{% endif %}
 </div>
 </div>
 <footer class="site-foot" role="contentinfo">
 <span>&copy; <span id="foot-year">2026</span> Template Engine</span>
-<a href="#" onclick="openTos(); return false;">Terms of Service</a>
+<a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
 </footer>
 <script>
 try { document.getElementById('foot-year').textContent = new Date().getFullYear(); } catch (e) {}
