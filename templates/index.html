@@ -1009,8 +1009,6 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 #page-tos .tos-body p { margin: 0 0 12px; color: var(--text-sub); text-align: left; font-size: 0.95rem; }
 #page-tos .tos-body ul { margin: 0 0 12px; padding: 0 0 0 22px; list-style: disc; color: var(--text-sub); text-align: left; }
 #page-tos .tos-body li { margin: 0 0 6px; padding-left: 2px; }
-.tos-note { margin: 14px 0 0; font-size: 0.8rem; line-height: 1.4; color: var(--text-sub); text-align: center; }
-.tos-note a, .tos-inline { color: var(--accent-purple); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 </style>
 <style>
 {{ skin_css|safe }}
@@ -1079,7 +1077,6 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <button id="verify-continue-btn" class="btn-glass {% if is_premium %}btn-premium{% endif %}" disabled onclick="proceedToGenerator()">
 <span id="continue-btn-label">Log In to Continue</span> <i class="fa-solid fa-arrow-right"></i>
 </button>
-<p class="tos-note">By continuing you agree to the <a href="#" class="tos-inline" onclick="openTos(); return false;">Terms of Service</a>.</p>
 {% if user %}
 <div class="landing-links">
 <button class="btn-glass btn-secondary-link" onclick="openWizard()" style="grid-column:1 / -1;"><i class="fa-solid fa-wand-magic-sparkles"></i> Setup Wizard</button>
@@ -1693,7 +1690,6 @@ html[data-free="1"] [data-fm="off"], html[data-free="0"] [data-fm="on"] { displa
 <button id="submit-design-btn" class="btn-glass {% if is_premium %}btn-premium{% endif %}" onclick="handleInitialSubmitClick()">
 <i class="fa-solid fa-paper-plane"></i> <span id="submit-btn-label">Submit Design</span>
 </button>
-<p class="tos-note">By submitting you agree to the <a href="#" class="tos-inline" onclick="openTos(); return false;">Terms of Service</a>.</p>
 <div class="page-nav" style="grid-template-columns: 1fr;">
 <button class="btn-glass btn-secondary" onclick="navigateTo('page-permissions')"><i class="fa-solid fa-arrow-left"></i> <span>Previous</span></button>
 </div>
@@ -3844,5 +3840,10 @@ async function ownLoadPremium() {
 (function () { if (new URLSearchParams(location.search).get('page') === 'tickets') openTickets(); })();
 </script>
 {% endif %}
+<footer class="site-foot" role="contentinfo">
+<span>&copy; <span id="foot-year">2026</span> Template Engine</span>
+<a href="#" onclick="openTos(); return false;">Terms of Service</a>
+</footer>
+<script>try { document.getElementById('foot-year').textContent = new Date().getFullYear(); } catch (e) {}</script>
 </body>
 </html>
