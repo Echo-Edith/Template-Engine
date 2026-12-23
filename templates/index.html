@@ -1466,8 +1466,11 @@ body.tos-locked { overflow: hidden; }
 
 <div class="own-sec" id="own-rules">
 <div class="editor-card"><div class="label-heading">Submission limit</div>
-<p class="own-note">How many designs one person can submit in a time window. Owner and staff are never limited. Set designs to 0 to turn the limit off.</p>
+<p class="own-note">How many designs one person can submit in a time window. Owner and staff are never limited. Set designs to 0 to turn a limit off.</p>
+<label class="label-heading" for="rl-max" style="margin-top:8px;">Standard members</label>
 <div class="own-row"><input class="form-control" id="rl-max" type="number" min="0" max="100" inputmode="numeric" placeholder="Designs"><span class="own-small">designs every</span><input class="form-control" id="rl-min" type="number" min="1" max="1440" inputmode="numeric" placeholder="Minutes"><span class="own-small">minutes</span></div>
+<label class="label-heading" for="rl-pmax" style="margin-top:10px;">TE Premium members</label>
+<div class="own-row"><input class="form-control" id="rl-pmax" type="number" min="0" max="100" inputmode="numeric" placeholder="Designs"><span class="own-small">designs every</span><input class="form-control" id="rl-pmin" type="number" min="1" max="1440" inputmode="numeric" placeholder="Minutes"><span class="own-small">minutes</span></div>
 <button class="btn-glass" id="rl-save" onclick="rulesSaveCooldown()" style="margin-top:8px;">Save limit</button>
 <div class="own-note" id="rl-note" style="margin-top:6px;"></div>
 </div>
@@ -3562,6 +3565,8 @@ async function rulesLoad() {
     if (c.error) { ownMsg(c.error, false); } else {
         document.getElementById('rl-max').value = c.cooldown.max;
         document.getElementById('rl-min').value = c.cooldown.minutes;
+        document.getElementById('rl-pmax').value = c.cooldown.p_max;
+        document.getElementById('rl-pmin').value = c.cooldown.p_minutes;
         rulesNote(c.cooldown);
     }
     const t = await ownApi('/api/tos');
@@ -3581,17 +3586,19 @@ async function rulesSaveChannel() {
     } finally { btn.disabled = false; btn.classList.remove('is-loading'); }
 }
 function rulesNote(c) {
-    document.getElementById('rl-note').textContent = c.max === 0 ? 'The limit is off.' : 'Now: ' + c.max + ' design' + (c.max === 1 ? '' : 's') + ' every ' + c.minutes + ' minute' + (c.minutes === 1 ? '' : 's') + ' per person.';
+    const one = (max, min) => max === 0 ? 'no limit' : max + ' design' + (max === 1 ? '' : 's') + ' every ' + min + ' minute' + (min === 1 ? '' : 's');
+    document.getElementById('rl-note').textContent = 'Now: standard members ' + one(c.max, c.minutes) + '. TE Premium ' + one(c.p_max, c.p_minutes) + '.';
 }
 function tosCount() { const n = document.getElementById('tos-edit').value.length; document.getElementById('tos-count').textContent = n + ' / 20000 characters'; }
 document.getElementById('tos-edit').addEventListener('input', tosCount);
 async function rulesSaveCooldown() {
     const btn = document.getElementById('rl-save'); if (btn.disabled) return;
-    const max = parseInt(document.getElementById('rl-max').value, 10), minutes = parseInt(document.getElementById('rl-min').value, 10);
-    if (isNaN(max) || isNaN(minutes)) { ownMsg('Enter both numbers.', false); return; }
+    const num = id => parseInt(document.getElementById(id).value, 10);
+    const max = num('rl-max'), minutes = num('rl-min'), p_max = num('rl-pmax'), p_minutes = num('rl-pmin');
+    if ([max, minutes, p_max, p_minutes].some(isNaN)) { ownMsg('Fill in all four numbers.', false); return; }
     btn.disabled = true; btn.classList.add('is-loading');
     try {
-        const r = await ownApi('/api/owner/cooldown', {max, minutes});
+        const r = await ownApi('/api/owner/cooldown', {max, minutes, p_max, p_minutes});
         ownMsg(r.success ? 'Limit saved.' : (r.error || 'Failed.'), !!r.success);
         if (r.success) rulesNote(r.cooldown);
     } finally { btn.disabled = false; btn.classList.remove('is-loading'); }

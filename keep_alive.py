@@ -2274,8 +2274,9 @@ def security_gate():
                 if sec_over("ai_global", sec_count("ai_all", 600)):
                     sec_global("ai_global", "The AI tools were used very often by many people.")
             elif path == "/api/submit-design" and uid:
-                # A person the submission limit is already holding back isn't spamming, so those clicks don't count here.
-                if not cooldown_wait(uid) and sec_over("submit_spam", sec_count(f"submit:{uid}", 600)):
+                # While the owner's submission limit is on for this person it already caps their rate exactly (and the 
+                # clicks it turns away never reach Discord), so the older "submit spam" count only applies when the limit is off.
+                if get_submit_cooldown(is_user_premium(uid))["max"] <= 0 and sec_over("submit_spam", sec_count(f"submit:{uid}", 600)):
                     sec_trip("submit_spam", "user", uid, "One account submitted designs too often.", (_web_user(uid) or {}).get("name", ""))
                 sid = str((request.get_json(silent=True) or {}).get("target_server_id", ""))[:20]
                 if sid.isdigit() and sec_over("same_server", sec_count_unique(f"srv:{sid}", 3600, uid) - 1 + 1):
@@ -2888,12 +2889,13 @@ def edit_blueprint_endpoint():
 # Owner and staff are never limited. Submission times are kept in the database, because a
 # serverless host forgets anything kept only in memory.
 # =====================================================================
-COOLDOWN_DEFAULT = {"max": 3, "minutes": 10}
-COOLDOWN_LIMITS = {"max": (0, 100), "minutes": (1, 1440)}
+COOLDOWN_DEFAULT = {"max": 3, "minutes": 10, "p_max": 10, "p_minutes": 5}   # p_ = TE Premium: more designs, shorter wait
+COOLDOWN_LIMITS = {"max": (0, 100), "minutes": (1, 1440), "p_max": (0, 100), "p_minutes": (1, 1440)}
 _COOLDOWN_LOCAL = {}
 
 
-def get_submit_cooldown() -> dict:
+def get_submit_cooldown(premium=None) -> dict:
+    """premium=None gives all four numbers. premium=True/False gives {"max", "minutes"} for that kind of member."""
     cfg = dict(COOLDOWN_DEFAULT)
     if db_settings is not None:
         try:
@@ -2904,7 +2906,9 @@ def get_submit_cooldown() -> dict:
                     cfg[key] = v
         except Exception as e:
             print(f"[Cooldown Read Error] {e}")
-    return cfg
+    if premium is None:
+        return cfg
+    return {"max": cfg["p_max"], "minutes": cfg["p_minutes"]} if premium else {"max": cfg["max"], "minutes": cfg["minutes"]}
 
 
 def _fmt_wait(seconds: int) -> str:
@@ -2926,7 +2930,7 @@ def cooldown_wait(user_id: str) -> int:
     uid = str(user_id)
     if uid in OWNER_IDS or uid in HARDCODED_STAFF:
         return 0
-    cfg = get_submit_cooldown()
+    cfg = get_submit_cooldown(is_user_premium(uid))
     if cfg["max"] <= 0:
         return 0
     now = datetime.now().timestamp()
@@ -2947,7 +2951,7 @@ def cooldown_take(user_id: str):
     uid = str(user_id)
     if uid in OWNER_IDS or uid in HARDCODED_STAFF:
         return True, None
-    cfg = get_submit_cooldown()
+    cfg = get_submit_cooldown(is_user_premium(uid))
     if cfg["max"] <= 0:
         return True, None
     now = datetime.now().timestamp()
@@ -2995,12 +2999,16 @@ def api_owner_cooldown():
 @owner_only
 def api_owner_cooldown_save():
     data = request.get_json(silent=True) or {}
+    current = get_submit_cooldown()
+    names = {"max": "Designs", "minutes": "Minutes", "p_max": "TE Premium designs", "p_minutes": "TE Premium minutes"}
     cfg = {}
     for key, (lo, hi) in COOLDOWN_LIMITS.items():
+        if key.startswith("p_") and key not in data:
+            cfg[key] = current[key]            # not sent: keep what is saved
+            continue
         v = data.get(key)
         if isinstance(v, bool) or not isinstance(v, int) or not (lo <= v <= hi):
-            label = "Designs" if key == "max" else "Minutes"
-            return jsonify({"success": False, "error": f"{label} must be a whole number from {lo} to {hi}."}), 400
+            return jsonify({"success": False, "error": f"{names[key]} must be a whole number from {lo} to {hi}."}), 400
         cfg[key] = v
     if db_settings is None:
         return jsonify({"success": False, "error": "No database is connected, so this can't be saved."}), 503
@@ -3269,7 +3277,7 @@ def submit_design_endpoint():
         return jsonify({"success": False, "error": "This server is blocked from using Template Engine."}), 403
     ok, took = cooldown_take(user_id)
     if not ok:
-        cfg = get_submit_cooldown()
+        cfg = get_submit_cooldown(is_premium)
         return jsonify({
             "success": False, "retry_after": took,
             "error": f"You can submit {cfg['max']} design{'s' if cfg['max'] != 1 else ''} every {cfg['minutes']} minute{'s' if cfg['minutes'] != 1 else ''}. Try again in {_fmt_wait(took)}."
