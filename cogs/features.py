@@ -1,6 +1,7 @@
 import os
 import re
 import time
+import hashlib
 import json
 import random
 import io
@@ -12,6 +13,8 @@ from typing import Optional, List, Dict, Any, Tuple
 import discord
 from discord.ext import commands, tasks
 from pymongo import MongoClient, ReturnDocument
+from pymongo import monitoring as _mongo_monitoring
+import bson as _bson
 import brand
 import designs
 
@@ -54,9 +57,47 @@ db_gamble = None
 db_sec_alerts = None
 db_sec_log = None
 
+class EgressMonitor(_mongo_monitoring.CommandListener):
+    """Counts how much data the bot sends to the database, so the Render logs show what uses the 5 GB a month.
+    It only adds up numbers in memory; nothing is sent anywhere."""
+
+    def __init__(self):
+        self.bytes = {}      # "command collection" -> bytes sent since the last report
+        self.calls = {}      # the same keys -> number of requests
+        self.since = time.time()
+
+    def started(self, event):
+        try:
+            cmd = event.command
+            coll = cmd.get(event.command_name)
+            key = f"{event.command_name} {coll if isinstance(coll, str) else ''}".strip()
+            self.bytes[key] = self.bytes.get(key, 0) + len(_bson.encode(cmd)) + 60     # + a little for the wire format
+            self.calls[key] = self.calls.get(key, 0) + 1
+        except Exception:
+            pass
+
+    def succeeded(self, event):
+        pass
+
+    def failed(self, event):
+        pass
+
+    def report(self, reset: bool = True) -> str:
+        total = sum(self.bytes.values())
+        hours = max((time.time() - self.since) / 3600, 0.001)
+        top = sorted(self.bytes.items(), key=lambda kv: -kv[1])[:6]
+        line = ", ".join(f"{k}: {v / 1024:.0f} KB in {self.calls.get(k, 0)} calls" for k, v in top) or "nothing"
+        text = f"{total / 1048576:.2f} MB sent to the database in {hours:.1f} h (about {total / 1048576 / hours * 24 * 30 / 1024:.2f} GB a month at this speed). Top: {line}"
+        if reset:
+            self.bytes, self.calls, self.since = {}, {}, time.time()
+        return text
+
+
+EGRESS = EgressMonitor()
+
 if MONGO_URI:
     try:
-        mongo_client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000, connectTimeoutMS=5000, socketTimeoutMS=20000)
+        mongo_client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000, connectTimeoutMS=5000, socketTimeoutMS=20000, event_listeners=[EGRESS])
         try:
             db = mongo_client.get_default_database()
         except Exception:
@@ -3392,9 +3433,9 @@ async def create_ticket(guild: discord.Guild, user: discord.abc.User, kind: str,
 
 TRANSCRIPT_DAYS = 180              # how long the online copy is kept (the .txt file in the log channel is kept for good)
 TRANSCRIPT_MAX_MESSAGES = 2500     # online copy only; the .txt file always has every message
-TRANSCRIPT_IMG_MAX = 1_500_000     # pictures people sent are copied (Discord links expire), up to this size each
-TRANSCRIPT_IMG_TOTAL = 6_000_000   # and this much per ticket
-TRANSCRIPT_IMG_COUNT = 30
+TRANSCRIPT_IMG_MAX = 1_000_000     # pictures people sent are copied (Discord links expire), up to this size each
+TRANSCRIPT_IMG_TOTAL = 3_000_000   # and this much per ticket (kept small: every byte is uploaded from Render, which has a monthly limit)
+TRANSCRIPT_IMG_COUNT = 15
 TRANSCRIPT_DOC_LIMIT = 12_000_000  # Mongo documents stop at 16 MB
 _TRANSCRIPT_NORMAL = {0, 19, 20, 23}  # default, reply, slash command, context menu
 _MENTION_IDS = re.compile(r"<@!?(\d{15,21})>|<@&(\d{15,21})>|<#(\d{15,21})>")
@@ -4598,6 +4639,7 @@ async def process_import_requests(bot):
                                                          sort=[("created_at", 1)], return_document=ReturnDocument.AFTER))
             if not req:
                 break
+            JOBS_STATE["busy_until"] = time.time() + JOBS_BUSY_FOR     # someone is using the website: poll faster for a while
             result = {"status": "error", "error": "Something went wrong."}
             try:
                 guild = bot.get_guild(int(req["guild_id"]))
@@ -4632,7 +4674,24 @@ async def process_import_requests(bot):
 # Only jobs made by an owner ID are run.
 # =====================================================================
 OWNER_IDS = {str(BOT_OWNER_ID)} | {x.strip() for x in os.environ.get("OWNER_IDS", "").split(",") if x.strip().isdigit()}
-OWNER_PUBLISH = {"last": 0.0}
+OWNER_PUBLISH = {"last": 0.0, "hash": "", "full_at": 0.0}
+
+
+def _env_num(name: str, default: float, low: float, high: float) -> float:
+    """A number from an environment variable, kept inside safe limits."""
+    try:
+        return max(low, min(high, float(os.environ.get(name, default))))
+    except (TypeError, ValueError):
+        return default
+
+
+# Render's free plan allows only 5 GB of outgoing traffic per month, and every database request counts.
+# So the bot does not ask the database for waiting website jobs every second any more.
+JOBS_IDLE_SECONDS = _env_num("JOBS_IDLE_SECONDS", 6, 1, 60)      # how often it looks for waiting jobs when nothing happens
+JOBS_BUSY_SECONDS = _env_num("JOBS_BUSY_SECONDS", 1, 1, 10)      # how often right after a job (an owner is probably clicking around)
+JOBS_BUSY_FOR = _env_num("JOBS_BUSY_FOR", 90, 10, 600)           # how long that fast mode lasts
+OWNER_DATA_FULL_EVERY = _env_num("OWNER_DATA_FULL_EVERY", 900, 120, 3600)   # the full server list is saved at least this often
+JOBS_STATE = {"busy_until": 0.0}
 VERIFY_PANEL_TEXT = "Link your Roblox account to Template Engine. Press **Generate Code**, paste the code in your Roblox bio, then press **Verify Account**."
 UNSYNC_PANEL_TEXT = "Press the button below to remove the Roblox account that is linked to your Discord account."
 
@@ -5436,7 +5495,7 @@ def refresh_cosmetic_prices(force: bool = False):
     """Loads the prices the owner changed in the Owner Panel."""
     import shop_items
     now = time.time()
-    if not force and now - _SHOP_PRICES_AT[0] < 5:
+    if not force and now - _SHOP_PRICES_AT[0] < 30:
         return
     _SHOP_PRICES_AT[0] = now
     if db_settings is not None:
@@ -5457,6 +5516,7 @@ async def process_shop_requests(bot):
                                                        sort=[("created_at", 1)], return_document=ReturnDocument.AFTER))
             if not req:
                 break
+            JOBS_STATE["busy_until"] = time.time() + JOBS_BUSY_FOR     # someone is using the website: poll faster for a while
             result = {"status": "error", "error": "Something went wrong."}
             try:
                 uid, item = str(req["user_id"]), str(req["item"])
@@ -5501,6 +5561,7 @@ async def process_owner_jobs(bot):
                 sort=[("created_at", 1)], return_document=ReturnDocument.AFTER))
             if not job:
                 break
+            JOBS_STATE["busy_until"] = time.time() + JOBS_BUSY_FOR     # someone is using the website: poll faster for a while
             try:
                 result, status = await asyncio.wait_for(run_owner_job(bot, job), timeout=60), "done"
             except ValueError as e:
@@ -5514,8 +5575,10 @@ async def process_owner_jobs(bot):
         print(f"[Owner Jobs Error] {e!r}")
 
 
-def publish_owner_data(bot):
-    """Saves the list of servers, channels, categories and roles so the website panel can show them."""
+def publish_owner_data(bot, force: bool = False):
+    """Saves the list of servers, channels, categories and roles so the website panel can show them.
+    The big list is only uploaded when it changed (or every OWNER_DATA_FULL_EVERY seconds, for the member counts).
+    In between, a tiny message just says "the bot is still alive" (the website treats the bot as offline after 3 minutes)."""
     if db_settings is None:
         return
     guilds = []
@@ -5526,9 +5589,17 @@ def publish_owner_data(bot):
             "categories": [{"id": str(c.id), "name": c.name} for c in g.categories[:100]],
             "roles": [{"id": str(r.id), "name": r.name} for r in g.roles[:250] if not r.is_default() and not r.managed],
         })
+    now = datetime.now(timezone.utc).timestamp()
+    # member counts change all the time, so they are left out of the change check
+    digest = hashlib.sha1(json.dumps([{k: v for k, v in g.items() if k != "members"} for g in guilds], sort_keys=True).encode()).hexdigest()
+    changed = digest != OWNER_PUBLISH["hash"]
+    due = now - OWNER_PUBLISH["full_at"] >= OWNER_DATA_FULL_EVERY
     try:
-        db_settings.update_one({"_id": "owner_guilds"}, {"$set": {"guilds": guilds,
-                               "updated_at": datetime.now(timezone.utc).timestamp()}}, upsert=True)
+        if force or changed or due:
+            db_settings.update_one({"_id": "owner_guilds"}, {"$set": {"guilds": guilds, "updated_at": now}}, upsert=True)
+            OWNER_PUBLISH["hash"], OWNER_PUBLISH["full_at"] = digest, now
+        else:
+            db_settings.update_one({"_id": "owner_guilds"}, {"$set": {"updated_at": now}})
     except Exception as e:
         print(f"[Owner Data Error] {e!r}")
 
@@ -5563,7 +5634,7 @@ class FeaturesCog(commands.Cog):
 
     # Own fast loop: website owner panel actions start within about 1 second,
     # even while the slower scheduler is busy with giveaways.
-    @tasks.loop(seconds=1)
+    @tasks.loop(seconds=JOBS_IDLE_SECONDS)
     async def owner_jobs_loop(self):
         # Every step is guarded: one error or one slow database call must never stop the loop (a stopped loop does not restart by itself).
         for step in (process_brand_change, process_owner_jobs, process_import_requests, process_security_alerts, process_shop_requests, process_ticket_autoclose):
@@ -5573,6 +5644,13 @@ class FeaturesCog(commands.Cog):
                 print(f"[Owner Jobs Loop] {step.__name__} timed out after 45s")
             except Exception as e:
                 print(f"[Owner Jobs Loop] {step.__name__} failed: {e!r}")
+        # Slow when nothing happens, fast for a while after a job was found (someone is using the website).
+        try:
+            want = JOBS_BUSY_SECONDS if time.time() < JOBS_STATE["busy_until"] else JOBS_IDLE_SECONDS
+            if abs((self.owner_jobs_loop.seconds or 0) - want) > 0.01:
+                self.owner_jobs_loop.change_interval(seconds=want)
+        except Exception as e:
+            print(f"[Owner Jobs Loop] interval change failed: {e!r}")
 
     @owner_jobs_loop.before_loop
     async def before_owner_jobs_loop(self):
@@ -5614,6 +5692,12 @@ class FeaturesCog(commands.Cog):
                 await asyncio.wait_for(sync_boost_rewards(self.bot), timeout=60)
             except Exception as e:
                 print(f"[Boost Sync Error] {e!r}")
+        # Once an hour, print how much data the bot sent to the database (visible in the Render logs)
+        try:
+            if time.time() - EGRESS.since >= 3600:
+                print(f"[Egress] {EGRESS.report()}")
+        except Exception as e:
+            print(f"[Egress Error] {e!r}")
         # TE Premium role: check people whose premium just changed, and everyone every 5 minutes
         try:
             now_ts = datetime.now(timezone.utc).timestamp()
@@ -6626,7 +6710,7 @@ async def process_brand_change(bot):
     try:
         changed = await asyncio.to_thread(brand.refresh)
         now = time.time()
-        if db_settings is not None and (changed or now - BRAND_SEEN.get("report", 0) > 20):
+        if db_settings is not None and (changed or now - BRAND_SEEN.get("report", 0) > 300):
             BRAND_SEEN["report"] = now       # tells the website which brand the bot is using (shown in Owner Panel > Rebrand)
             cfg = brand.get()
             await asyncio.to_thread(lambda: db_settings.update_one({"_id": "brand_bot"}, {"$set": {"name": cfg["name"], "short": cfg["short"], "at": now}}, upsert=True))

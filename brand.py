@@ -44,9 +44,9 @@ def validate(data: dict):
 
 
 def refresh(force: bool = False):
-    """Reads the saved brand from the database (at most every 5 seconds). Returns True if it changed."""
+    """Reads the saved brand from the database (at most every 30 seconds). Returns True if it changed."""
     now = time.time()
-    if not force and now - _S["at"] < 5:
+    if not force and now - _S["at"] < 30:
         return False
     _S["at"] = now
     col = _S["col"]
