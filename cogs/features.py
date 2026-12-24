@@ -1165,12 +1165,13 @@ def log_payload(title: str, color: int, items: list, file: Optional[discord.File
 
 WEBSITE_URL = os.getenv("WEBSITE_URL", "https://templateengine-xi.vercel.app").strip()
 WEBSITE_COOLDOWN_SECONDS = 30
-WEBSITE_WORD = re.compile(r"\bwebsite\b", re.IGNORECASE)
+# The trigger is "t/website" (not the plain word any more). Not matched inside a longer link such as https://x.com/t/website.
+WEBSITE_WORD = re.compile(r"(?<![\w/.:-])t/website\b", re.IGNORECASE)
 WEBSITE_LAST_REPLY: Dict[int, float] = {}  # channel id -> time of the last reply
 
 
 def website_payload() -> dict:
-    """The reply for the word 'website': a card (or embed on old discord.py) with a link button to the site."""
+    """The reply for the trigger 't/website': a card (or embed on old discord.py) with a link button to the site."""
     title = "Template Engine Website"
     text = "Build your Discord server layout with AI, then deploy it with the bot."
     if HAS_CARD_LAYOUT:
@@ -5766,7 +5767,7 @@ class FeaturesCog(commands.Cog):
 
     @commands.Cog.listener("on_message")
     async def website_on_message(self, message: discord.Message):
-        """Someone writes the word 'website' -> reply with the website button. One reply per channel every 30 seconds."""
+        """Someone writes 't/website' -> reply with the website button. One reply per channel every 30 seconds."""
         if message.author.bot or not message.guild or not message.content:
             return
         if not WEBSITE_URL or not WEBSITE_WORD.search(message.content):
