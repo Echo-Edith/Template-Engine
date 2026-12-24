@@ -1617,6 +1617,78 @@ def api_owner_overview():
     return jsonify(out)
 
 
+RENDER_FREE_GB = 5.0     # Render's free plan: 5 GB of outgoing traffic a month
+
+
+def _health_warnings(online: bool, age: float, h: dict, month_gb, errors_recent: int, queue: dict) -> list:
+    out = []
+    if not online:
+        out.append({"level": "bad", "text": "The bot has not reported for " + (f"{int(age // 60)} minutes" if age < 36000 else "a long time") + ". It may be asleep, crashed, or suspended by Render."})
+        return out
+    if h.get("down"):
+        out.append({"level": "bad", "text": "A background task has stopped: " + ", ".join(h["down"]) + ". A restart will start it again."})
+    if h.get("lat") is not None and h["lat"] > 1000:
+        out.append({"level": "warn", "text": f"Discord is answering slowly ({h['lat']} ms)."})
+    if h.get("mem") and h["mem"] > 400:
+        out.append({"level": "warn" if h["mem"] < 470 else "bad", "text": f"The bot uses {h['mem']:.0f} MB of the 512 MB on Render's free plan."})
+    if month_gb is not None and month_gb > RENDER_FREE_GB * 0.7:
+        out.append({"level": "bad" if month_gb > RENDER_FREE_GB else "warn", "text": f"At this speed the database traffic alone reaches about {month_gb:.1f} GB a month. Render's free limit is {RENDER_FREE_GB:.0f} GB."})
+    if errors_recent:
+        out.append({"level": "warn", "text": f"{errors_recent} error{'s' if errors_recent != 1 else ''} in the last hour. See the list below."})
+    if queue.get("waiting", 0) > 10 or queue.get("oldest_wait", 0) > 120:
+        out.append({"level": "warn", "text": "Website jobs are waiting for the bot longer than usual."})
+    return out
+
+
+@app.route("/api/owner/health")
+@owner_only
+def api_owner_health():
+    """The Bot health tab: what the bot reported in its last once-a-minute message, plus a few checks the website does itself."""
+    import time as _time
+    now = datetime.now(timezone.utc).timestamp()
+    out = {"success": True, "now": now, "limit_gb": RENDER_FREE_GB, "online": False, "age": None, "health": {}, "errors": [], "egress": {"history": [], "top": [], "month_gb": None},
+           "queue": {"waiting": 0, "running": 0, "oldest_wait": 0, "failed_recent": 0}, "site": {"db": False, "db_ms": None}, "warnings": []}
+    if db_settings is None:
+        out["warnings"] = [{"level": "bad", "text": "The website has no database connection."}]
+        return jsonify(out)
+    try:
+        t0 = _time.perf_counter()
+        g = db_settings.find_one({"_id": "owner_guilds"}, {"guilds": 0}) or {}
+        out["site"] = {"db": True, "db_ms": round((_time.perf_counter() - t0) * 1000)}
+    except Exception as e:
+        print(f"[Owner Health Error] {e}")
+        out["warnings"] = [{"level": "bad", "text": "The website could not read the database."}]
+        return jsonify(out)
+    seen = float(g.get("updated_at") or 0)
+    out["age"] = round(now - seen) if seen else None
+    out["online"] = bool(seen) and now - seen < 180
+    h = g.get("health") if isinstance(g.get("health"), dict) else {}
+    out["health"] = h
+    out["errors"] = [e for e in (g.get("health_errors") or []) if isinstance(e, dict)][-15:]
+    eg = g.get("health_egress") if isinstance(g.get("health_egress"), dict) else {}
+    hist = [e for e in (eg.get("history") or []) if isinstance(e, dict) and isinstance(e.get("mb"), (int, float))][-24:]
+    # speed in MB per hour from the finished hours, plus the hour that is still running (if it has run long enough to mean something)
+    mb = sum(float(e["mb"]) for e in hist)
+    hrs = sum(max(float(e.get("hours") or 1), 0.01) for e in hist)
+    if float(h.get("eg_h") or 0) >= 0.25:
+        mb += float(h.get("eg_mb") or 0)
+        hrs += float(h["eg_h"])
+    month_gb = round(mb / hrs * 24 * 30 / 1024, 2) if hrs >= 0.25 else None
+    out["egress"] = {"history": hist, "top": eg.get("top") or [], "month_gb": month_gb, "now_mb": h.get("eg_mb"), "now_hours": h.get("eg_h")}
+    if db_owner_jobs is not None:
+        try:
+            out["queue"]["waiting"] = db_owner_jobs.count_documents({"status": "pending"})
+            out["queue"]["running"] = db_owner_jobs.count_documents({"status": "running"})
+            oldest = db_owner_jobs.find_one({"status": "pending"}, {"created_at": 1}, sort=[("created_at", 1)])
+            out["queue"]["oldest_wait"] = max(0, round(now - float(oldest.get("created_at") or now))) if oldest else 0
+            out["queue"]["failed_recent"] = db_owner_jobs.count_documents({"status": "error", "finished_at": {"$gt": now - 3600}})
+        except Exception as e:
+            print(f"[Owner Health Queue Error] {e}")
+    recent = sum(int(e.get("n") or 1) for e in out["errors"] if now - float(e.get("at") or 0) < 3600)
+    out["warnings"] = _health_warnings(out["online"], out["age"] or 0, h, month_gb, recent, out["queue"])
+    return jsonify(out)
+
+
 @app.route("/api/owner/job", methods=["POST"])
 @owner_only
 def api_owner_job():

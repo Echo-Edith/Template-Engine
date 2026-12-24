@@ -2,6 +2,9 @@ import os
 import re
 import time
 import hashlib
+import platform
+from collections import deque
+import healthlog
 import json
 import random
 import io
@@ -82,6 +85,14 @@ class EgressMonitor(_mongo_monitoring.CommandListener):
     def failed(self, event):
         pass
 
+    def snapshot(self) -> dict:
+        """The numbers so far in this hour, for the Bot health tab."""
+        total = sum(self.bytes.values())
+        hours = max((time.time() - self.since) / 3600, 0.001)
+        top = sorted(self.bytes.items(), key=lambda kv: -kv[1])[:5]
+        return {"mb": round(total / 1048576, 3), "hours": round(hours, 3),
+                "top": [[k, round(v / 1024), self.calls.get(k, 0)] for k, v in top]}
+
     def report(self, reset: bool = True) -> str:
         total = sum(self.bytes.values())
         hours = max((time.time() - self.since) / 3600, 0.001)
@@ -94,6 +105,9 @@ class EgressMonitor(_mongo_monitoring.CommandListener):
 
 
 EGRESS = EgressMonitor()
+EGRESS_HISTORY = deque(maxlen=48)     # one entry per finished hour: {"at", "mb", "hours", "top"}
+BOT_STARTED = time.time()
+HEALTH = {"sent_version": -1, "sent_egress": -1, "egress_version": 0, "restored": False}
 
 if MONGO_URI:
     try:
@@ -5581,6 +5595,40 @@ async def process_owner_jobs(bot):
         print(f"[Owner Jobs Error] {e!r}")
 
 
+def _memory_mb() -> float:
+    """How much memory the bot uses right now (Render's free plan has 512 MB)."""
+    try:
+        with open("/proc/self/status", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except Exception:
+        pass
+    try:
+        import resource
+        return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
+    except Exception:
+        return 0.0
+
+
+def _health_small(bot) -> dict:
+    """A few numbers (about 300 bytes) sent with every once-a-minute "still alive" message."""
+    lat = bot.latency
+    loops_down, jobs_every = [], None
+    for cog in list(bot.cogs.values()):
+        for name, member in vars(type(cog)).items():
+            if isinstance(member, tasks.Loop):
+                loop = getattr(cog, name, None)
+                if loop is not None and not loop.is_running():
+                    loops_down.append(name)
+                if name == "owner_jobs_loop" and loop is not None:
+                    jobs_every = loop.seconds
+    snap = EGRESS.snapshot()
+    return {"up": int(time.time() - BOT_STARTED), "lat": None if (lat != lat or lat == float("inf")) else round(lat * 1000), "mem": _memory_mb(),
+            "g": len(bot.guilds), "ji": jobs_every, "down": loops_down[:8], "commit": (os.environ.get("RENDER_GIT_COMMIT") or "")[:7],
+            "dpy": discord.__version__, "py": platform.python_version(), "eg_mb": snap["mb"], "eg_h": snap["hours"]}
+
+
 def publish_owner_data(bot, force: bool = False):
     """Saves the list of servers, channels, categories and roles so the website panel can show them.
     The big list is only uploaded when it changed (or every OWNER_DATA_FULL_EVERY seconds, for the member counts).
@@ -5601,6 +5649,25 @@ def publish_owner_data(bot, force: bool = False):
     changed = digest != OWNER_PUBLISH["hash"]
     due = now - OWNER_PUBLISH["full_at"] >= OWNER_DATA_FULL_EVERY
     try:
+        beat = {"updated_at": now, "health": _health_small(bot)}
+        if not HEALTH["restored"]:       # after a restart, bring back the earlier hours once, so the chart does not start empty
+            HEALTH["restored"] = True
+            try:
+                old = (db_settings.find_one({"_id": "owner_guilds"}, {"health_egress": 1}) or {}).get("health_egress") or {}
+                for e in (old.get("history") or [])[-47:]:
+                    if isinstance(e, dict) and "mb" in e and "at" in e:
+                        EGRESS_HISTORY.append(e)
+                HEALTH["egress_version"] += 1
+            except Exception as e:
+                print(f"[Health Restore Error] {e!r}")
+        # the longer lists go up only when they changed (or with the full upload), so the heartbeat stays tiny
+        extra = {}
+        if force or changed or due or HEALTH["sent_version"] != healthlog.STATE["version"]:
+            extra["health_errors"] = healthlog.snapshot()
+            HEALTH["sent_version"] = healthlog.STATE["version"]
+        if force or changed or due or HEALTH["sent_egress"] != HEALTH["egress_version"]:
+            extra["health_egress"] = {"history": list(EGRESS_HISTORY)[-24:], "top": EGRESS.snapshot()["top"]}
+            HEALTH["sent_egress"] = HEALTH["egress_version"]
         if force or changed or due:
             db_settings.update_one({"_id": "owner_guilds"}, {"$set": {"guilds": guilds, **beat, **extra}}, upsert=True)
             OWNER_PUBLISH["hash"], OWNER_PUBLISH["full_at"] = digest, now
@@ -5701,6 +5768,9 @@ class FeaturesCog(commands.Cog):
         # Once an hour, print how much data the bot sent to the database (visible in the Render logs)
         try:
             if time.time() - EGRESS.since >= 3600:
+                snap = EGRESS.snapshot()
+                EGRESS_HISTORY.append({"at": int(time.time()), **snap})
+                HEALTH["egress_version"] += 1
                 print(f"[Egress] {EGRESS.report()}")
         except Exception as e:
             print(f"[Egress Error] {e!r}")

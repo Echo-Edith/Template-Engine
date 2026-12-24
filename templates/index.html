@@ -1337,6 +1337,24 @@ body.tos-locked { overflow: hidden; }
 .own-list-item { display:flex; justify-content:space-between; gap:8px; align-items:center; padding:8px 0; border-bottom:1px dashed var(--glass-inner-border); font-size:0.82rem; flex-wrap:wrap; }
 .own-list-item .btn-glass { padding:4px 8px; font-size:0.72rem; }
 .own-note { font-size:0.75rem; color: var(--text-sub); margin-top:6px; }
+.hl-top { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.hl-top .grow { flex:1 1 160px; min-width:0; }
+.hl-top .btn-glass { flex:0 0 auto; width:auto; padding:8px 18px; }
+.hl-pill { display:inline-flex; align-items:center; gap:7px; padding:5px 12px; border-radius:999px; font-weight:600; font-size:0.85rem; border:1px solid var(--glass-inner-border); background:var(--glass-inner-bg); }
+.hl-pill::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--hl-c, var(--text-sub)); }
+.hl-ok { --hl-c:#3ecf8e; } .hl-warn { --hl-c:#f5b942; } .hl-bad { --hl-c:#f25f5c; }
+.hl-warns { margin-top:10px; display:grid; gap:6px; }
+.hl-warns div { padding:8px 10px; border-radius:8px; font-size:0.82rem; line-height:1.4; border:1px solid var(--glass-inner-border); border-left:4px solid var(--hl-c, var(--text-sub)); background:var(--glass-inner-bg); }
+.hl-meter { height:12px; border-radius:999px; background:var(--glass-inner-bg); border:1px solid var(--glass-inner-border); overflow:hidden; margin:8px 0 4px; }
+.hl-meter > span { display:block; height:100%; width:0; background:var(--hl-c, #3ecf8e); transition:width .3s; }
+.hl-bars { display:flex; align-items:flex-end; gap:3px; height:84px; margin-top:12px; padding-bottom:1px; border-bottom:1px solid var(--glass-inner-border); }
+.hl-bars > span { flex:1 1 0; min-width:3px; background:var(--accent-purple); border-radius:3px 3px 0 0; opacity:.85; min-height:2px; }
+.hl-bars > span.cur { opacity:.45; }
+.hl-axis { display:flex; justify-content:space-between; font-size:0.7rem; color:var(--text-sub); margin-top:4px; }
+.hl-err { padding:8px 0; border-bottom:1px dashed var(--glass-inner-border); font-size:0.8rem; word-break:break-word; }
+.hl-err small { display:block; color:var(--text-sub); margin-bottom:2px; }
+.hl-tbl { width:100%; font-size:0.78rem; border-collapse:collapse; margin-top:8px; }
+.hl-tbl td { padding:4px 6px; border-bottom:1px dashed var(--glass-inner-border); } .hl-tbl td:nth-child(n+2) { text-align:right; white-space:nowrap; color:var(--text-sub); }
 </style>
 {% endif %}
 {% if is_owner %}
@@ -1345,6 +1363,7 @@ body.tos-locked { overflow: hidden; }
 <div class="brand-header"><h1>Owner Panel</h1><p>Only you can see this. Actions are run by the bot in a few seconds.</p></div>
 <div class="own-tabs" id="own-tabs">
 <button class="btn-glass on" data-tab="overview">Overview</button>
+<button class="btn-glass btn-secondary-link" data-tab="health">Bot health</button>
 <button class="btn-glass btn-secondary-link" data-tab="panels">Panels</button>
 <button class="btn-glass btn-secondary-link" data-tab="codes">Codes</button>
 <button class="btn-glass btn-secondary-link" data-tab="servers">Servers</button>
@@ -1457,6 +1476,22 @@ body.tos-locked { overflow: hidden; }
 <div class="editor-card"><div class="label-heading">Name colors</div><div id="shop-colors"></div></div>
 </div>
 
+<div class="own-sec" id="own-health">
+<div class="editor-card">
+<div class="hl-top"><span class="hl-pill" id="hl-pill">Checking...</span><span class="own-note grow" id="hl-seen" style="margin:0;"></span><button class="btn-glass own-small" id="hl-refresh" onclick="healthLoad(false)">Refresh</button></div>
+<div class="hl-warns" id="hl-warn"></div></div>
+<div class="editor-card"><div class="label-heading">Right now</div><div id="hl-stats" class="own-stat"></div><p class="own-note" id="hl-ver"></p></div>
+<div class="editor-card"><div class="label-heading">Data the bot sends out</div>
+<div class="hl-meter" id="hl-meter"><span id="hl-meter-fill"></span></div>
+<div id="hl-gauge" style="font-size:0.85rem;">-</div>
+<div class="hl-bars" id="hl-bars" role="img" aria-label="Data sent to the database in each of the last hours"></div>
+<div class="hl-axis"><span>Earlier</span><span>Now</span></div>
+<table class="hl-tbl" id="hl-top"></table>
+<p class="own-note">This counts what the bot sends to the database. Render also counts files uploaded to Discord and requests to the AI, which are not measured here, so keep some margin under the 5 GB. The chart starts again when the bot restarts, apart from the last hours it remembers.</p></div>
+<div class="editor-card"><div class="label-heading">Website jobs</div><div id="hl-queue" class="own-stat"></div>
+<p class="own-note">Jobs are what the website asks the bot to do: dashboard changes, imports, shop orders.</p></div>
+<div class="editor-card"><div class="label-heading">Recent errors</div><div id="hl-errors"></div></div>
+</div>
 <div class="own-sec" id="own-rules">
 <div class="editor-card"><div class="label-heading">Submission limit</div>
 <p class="own-note">How many designs one person can submit in a time window. Owner and staff are never limited. Set designs to 0 to turn a limit off.</p>
@@ -3716,6 +3751,62 @@ async function secSave() {
     secLoad(false);
 }
 
+const HEALTH = {timer: null, busy: false};
+function hlDur(sec) {
+    sec = Math.max(0, Math.round(sec || 0));
+    const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+    return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + m + 'm' : m ? m + ' min' : sec + ' s';
+}
+function hlStat(label, value, level) {
+    const d = document.createElement('div'), b = document.createElement('b'); b.textContent = value;
+    if (level) d.classList.add('hl-' + level), b.style.color = 'var(--hl-c)';
+    d.append(b, document.createTextNode(label)); return d;
+}
+async function healthLoad(quiet) {
+    if (HEALTH.busy) return; HEALTH.busy = true;
+    const btn = document.getElementById('hl-refresh'); if (!quiet) { btn.disabled = true; btn.classList.add('is-loading'); }
+    try {
+        const r = await ownApi('/api/owner/health');
+        if (!r || !r.success) { if (!quiet) ownMsg((r && r.error) || 'Could not load the health numbers.', false); return; }
+        const h = r.health || {}, pill = document.getElementById('hl-pill');
+        const worst = r.warnings.some(w => w.level === 'bad') ? 'bad' : r.warnings.length ? 'warn' : 'ok';
+        pill.className = 'hl-pill hl-' + worst;
+        pill.textContent = !r.online ? 'Offline' : worst === 'ok' ? 'Healthy' : worst === 'warn' ? 'Needs a look' : 'Problem';
+        document.getElementById('hl-seen').textContent = r.age == null ? 'The bot has never reported.' : 'Last message from the bot ' + hlDur(r.age) + ' ago.';
+        const wbox = document.getElementById('hl-warn'); wbox.textContent = '';
+        r.warnings.forEach(w => { const d = document.createElement('div'); d.className = 'hl-' + (w.level === 'bad' ? 'bad' : 'warn'); d.textContent = w.text; wbox.appendChild(d); });
+        const stats = document.getElementById('hl-stats'); stats.textContent = '';
+        if (r.online || r.age != null) {
+            const lat = h.lat == null ? '-' : h.lat + ' ms', mem = h.mem ? Math.round(h.mem) + ' MB' : '-';
+            stats.append(hlStat('Online for', r.online ? hlDur(h.up) : '-'), hlStat('Discord delay', lat, h.lat > 1000 ? 'warn' : ''),
+                hlStat('Memory (of 512)', mem, h.mem > 470 ? 'bad' : h.mem > 400 ? 'warn' : ''), hlStat('Servers', h.g == null ? '-' : h.g),
+                hlStat('Job check every', h.ji ? h.ji + ' s' : '-'), hlStat('Website database', r.site.db ? r.site.db_ms + ' ms' : 'down', r.site.db ? '' : 'bad'));
+        }
+        document.getElementById('hl-ver').textContent = h.py ? 'Version ' + (h.commit || 'unknown') + ', Python ' + h.py + ', discord.py ' + h.dpy + '.' : '';
+        // data sent out
+        const eg = r.egress || {}, gb = eg.month_gb, lim = r.limit_gb || 5, fill = document.getElementById('hl-meter-fill'), meter = document.getElementById('hl-meter');
+        const lvl = gb == null ? 'ok' : gb > lim ? 'bad' : gb > lim * 0.7 ? 'warn' : 'ok';
+        meter.className = 'hl-meter hl-' + lvl; fill.style.width = gb == null ? '0%' : Math.min(100, gb / lim * 100) + '%';
+        document.getElementById('hl-gauge').textContent = gb == null ? 'Not enough data yet. The bot needs to run for about 15 minutes.' : 'About ' + gb.toFixed(2) + ' GB a month at this speed, of the ' + lim + ' GB Render allows.';
+        const bars = document.getElementById('hl-bars'); bars.textContent = '';
+        const rows = (eg.history || []).slice(-24).map(e => ({mb: e.mb, at: e.at, cur: false}));
+        if (eg.now_hours >= 0.05 && eg.now_mb != null) rows.push({mb: eg.now_mb / Math.max(eg.now_hours, 0.05), at: r.now, cur: true, partial: eg.now_mb});
+        const mx = Math.max(0.001, ...rows.map(e => e.mb));
+        rows.forEach(e => { const b = document.createElement('span'); b.style.height = Math.max(2, e.mb / mx * 100) + '%'; if (e.cur) b.className = 'cur';
+            b.title = (e.cur ? 'This hour so far: ' : new Date(e.at * 1000).toLocaleString([], {hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short'}) + ': ') + e.mb.toFixed(2) + ' MB per hour'; bars.appendChild(b); });
+        if (!rows.length) { const n = document.createElement('div'); n.className = 'own-note'; n.textContent = 'No hours recorded yet.'; bars.appendChild(n); }
+        const top = document.getElementById('hl-top'); top.textContent = '';
+        (eg.top || []).forEach(t => { const tr = document.createElement('tr'); [String(t[0]), (t[1] >= 1024 ? (t[1] / 1024).toFixed(1) + ' MB' : t[1] + ' KB'), t[2] + ' calls'].forEach(x => { const td = document.createElement('td'); td.textContent = x; tr.appendChild(td); }); top.appendChild(tr); });
+        // queue
+        const q = r.queue || {}, qb = document.getElementById('hl-queue'); qb.textContent = '';
+        qb.append(hlStat('Waiting', q.waiting, q.waiting > 10 ? 'warn' : ''), hlStat('Running', q.running), hlStat('Longest wait', q.oldest_wait ? hlDur(q.oldest_wait) : '-', q.oldest_wait > 120 ? 'warn' : ''), hlStat('Failed (1 h)', q.failed_recent, q.failed_recent ? 'warn' : ''));
+        // errors
+        const eb = document.getElementById('hl-errors'); eb.textContent = '';
+        (r.errors || []).slice().reverse().forEach(e => { const d = document.createElement('div'); d.className = 'hl-err';
+            const sm = document.createElement('small'); sm.textContent = hlDur(r.now - e.at) + ' ago' + (e.n > 1 ? ', ' + e.n + ' times in a row' : ''); const t = document.createElement('span'); t.textContent = e.msg; d.append(sm, t); eb.appendChild(d); });
+        if (!(r.errors || []).length) { const n = document.createElement('div'); n.className = 'own-note'; n.textContent = 'No errors recorded since the bot last started.'; eb.appendChild(n); }
+    } finally { HEALTH.busy = false; btn.disabled = false; btn.classList.remove('is-loading'); }
+}
 function openOwner() { navigateTo('page-owner'); ownRefresh(); ownTab('overview'); }
 function ownTab(name) {
     document.querySelectorAll('#own-tabs button').forEach(b => { const on = b.dataset.tab === name; b.classList.toggle('on', on); b.classList.toggle('btn-secondary-link', !on); });
@@ -3728,7 +3819,8 @@ function ownTab(name) {
     if (name === 'rebrand') rbLoad();
     if (name === 'rules') rulesLoad();
     if (name === 'overview') ownHeistLoad();
-    clearInterval(SEC.timer);
+    clearInterval(SEC.timer); clearInterval(HEALTH.timer);
+    if (name === 'health') { healthLoad(false); HEALTH.timer = setInterval(() => { if (!document.hidden) healthLoad(true); }, 15000); }
     if (name === 'security') { secLoad(false); SEC.timer = setInterval(() => secLoad(true), 10000); }
 }
 document.querySelectorAll('#own-tabs button').forEach(b => b.addEventListener('click', () => ownTab(b.dataset.tab)));

@@ -5,6 +5,9 @@ from flask import Flask, jsonify
 import discord
 from discord.ext import commands
 import brand
+import healthlog
+
+healthlog.install()   # keeps the last error lines for the Owner Panel's Bot health tab
 
 SECRET_KEY = os.environ.get("SESSION_SECRET", "template_engine_secret_key_1337").strip()
 
