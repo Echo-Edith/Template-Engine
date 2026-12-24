@@ -3,6 +3,7 @@ import secrets
 from datetime import datetime, timezone, timedelta
 import json
 import re
+import hashlib
 import asyncio
 import requests
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for, abort, render_template_string, g, make_response
@@ -68,6 +69,8 @@ db_transcripts = None
 db_transcript_files = None
 LOCAL_WEB_USERS = {}
 LOCAL_INBOX = []
+db_tos_accept = None   # filled in below when there is a database
+_TOS_LOCAL_RECORDS = {"versions": {}, "accepts": []}   # used only when there is no database
 LOCAL_DESIGNS = []  # used only when there is no database
 
 if MONGO_URI:
@@ -100,6 +103,12 @@ if MONGO_URI:
         except Exception as _e:
             print(f"[Security Index Error] {_e}")
         db_owner_jobs = db["owner_jobs"]
+        db_tos_accept = db["tos_acceptances"]
+        try:
+            db_tos_accept.create_index([("user_id", 1), ("version", -1)])
+            db_tos_accept.create_index([("version", 1)])
+        except Exception as _e:
+            print(f"[ToS Index Error] {_e}")
     except Exception as e:
         print(f"[MongoDB Warning in Flask] {e}")
 
@@ -3078,6 +3087,57 @@ def get_tos() -> str:
 # The version goes up by one each time the owner publishes an update. Version 0 means nothing was ever published,
 # and then nobody is asked to agree. Everyone who has not agreed to the current version gets the pop-up.
 _TOSV = {"at": 0.0, "v": 0}
+
+
+def tos_hash(text: str) -> str:
+    """A short fingerprint of the text, so the record shows exactly which wording someone agreed to."""
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:16]
+
+
+def tos_snapshot(version: int, text: str, how: str = "publish"):
+    """Keeps the text of a published version. Called when the owner publishes, and (for versions published before
+    this record existed) the first time someone agrees. A later quiet edit updates the saved text of the same version."""
+    if version < 1:
+        return
+    now = datetime.now(timezone.utc).timestamp()
+    doc = {"text": text, "hash": tos_hash(text), "edited_at": now}
+    if db_settings is not None:
+        try:
+            db_settings.update_one({"_id": f"tosver:{version}"},
+                                   {"$set": doc, "$setOnInsert": {"version": version, "at": now, "captured": how, "anon": 0}}, upsert=True)
+        except Exception as e:
+            print(f"[ToS Snapshot Error] {e}")
+    else:
+        _TOS_LOCAL_RECORDS["versions"].setdefault(version, {"version": version, "at": now, "captured": how, "anon": 0}).update(doc)
+
+
+def tos_record_accept(version: int, user: dict):
+    """Writes who agreed to which version and when (once per person per version; the first time is kept).
+    Visitors who are not logged in cannot be named, so they are only counted."""
+    now = datetime.now(timezone.utc).timestamp()
+    text = get_tos()
+    h = tos_hash(text)
+    uid = str((user or {}).get("id") or "")
+    try:
+        if db_settings is not None:
+            if db_settings.find_one({"_id": f"tosver:{version}"}, {"_id": 1}) is None:
+                tos_snapshot(version, text, "first_accept")
+            if not uid:
+                db_settings.update_one({"_id": f"tosver:{version}"}, {"$inc": {"anon": 1}})
+        elif version not in _TOS_LOCAL_RECORDS["versions"]:
+            tos_snapshot(version, text, "first_accept")
+        if not uid:
+            if db_settings is None:
+                _TOS_LOCAL_RECORDS["versions"][version]["anon"] += 1
+            return
+        row = {"user_id": uid, "version": version, "hash": h}
+        name = str(user.get("username") or user.get("global_name") or "")[:64]
+        if db_tos_accept is not None:
+            db_tos_accept.update_one({"_id": f"{version}:{uid}"}, {"$setOnInsert": {**row, "username": name, "at": now}}, upsert=True)
+        elif not any(a["user_id"] == uid and a["version"] == version for a in _TOS_LOCAL_RECORDS["accepts"]):
+            _TOS_LOCAL_RECORDS["accepts"].append({**row, "username": name, "at": now})
+    except Exception as e:
+        print(f"[ToS Record Error] {e}")
 _TOS_LOCAL_VERSION = {"v": 0}
 
 
@@ -3220,6 +3280,7 @@ def api_tos_accept():
         return jsonify({"success": False, "error": "The Terms of Service were just updated. Please read the new version.", "version": v}), 409
     session["tos_v"] = v
     user = session.get("user") or {}
+    tos_record_accept(v, user)
     if user.get("id"):
         try:
             _web_user_update(str(user["id"]), {"tos_v": v, "tos_at": datetime.now(timezone.utc).timestamp()})
@@ -3284,6 +3345,68 @@ def api_owner_tos_info():
     return jsonify({"success": True, "version": get_tos_version(fresh=True), "channel_id": get_tos_notice_channel()})
 
 
+def _tos_when(ts) -> str:
+    try:
+        return datetime.fromtimestamp(float(ts), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except Exception:
+        return ""
+
+
+@app.route("/api/owner/tos/record")
+@owner_only
+def api_owner_tos_record():
+    """Owner panel: the saved versions with how many people agreed, or one person's agreements (?user_id=...)."""
+    uid = str(request.args.get("user_id", "")).strip()
+    if uid:
+        if not _re.fullmatch(r"\d{15,22}", uid):
+            return jsonify({"success": False, "error": "A Discord user ID is a number with 15 to 22 digits."}), 400
+        if db_tos_accept is not None:
+            try:
+                rows = list(db_tos_accept.find({"user_id": uid}).sort("version", -1).limit(30))
+            except Exception as e:
+                print(f"[ToS Record Read Error] {e}")
+                return jsonify({"success": False, "error": "Could not read the record. Please try again."}), 500
+        else:
+            rows = sorted((a for a in _TOS_LOCAL_RECORDS["accepts"] if a["user_id"] == uid), key=lambda a: -a["version"])
+        current = get_tos_version(fresh=True)
+        out = []
+        for r in rows:
+            v = int(r.get("version", 0))
+            snap = (db_settings.find_one({"_id": f"tosver:{v}"}, {"hash": 1}) if db_settings is not None else _TOS_LOCAL_RECORDS["versions"].get(v)) or {}
+            out.append({"version": v, "at": _tos_when(r.get("at")), "username": r.get("username", ""), "hash": r.get("hash", ""),
+                        "text_changed_since": bool(snap.get("hash")) and snap.get("hash") != r.get("hash")})
+        return jsonify({"success": True, "user_id": uid, "current": current, "agreements": out,
+                        "agreed_current": any(a["version"] == current for a in out)})
+    versions = []
+    try:
+        if db_settings is not None:
+            docs = list(db_settings.find({"_id": {"$regex": r"^tosver:"}}, {"text": 0}).sort("version", -1).limit(50))
+        else:
+            docs = sorted(_TOS_LOCAL_RECORDS["versions"].values(), key=lambda d: -d["version"])
+        for d in docs:
+            v = int(d.get("version", 0))
+            if db_tos_accept is not None:
+                n = db_tos_accept.count_documents({"version": v})
+            else:
+                n = sum(1 for a in _TOS_LOCAL_RECORDS["accepts"] if a["version"] == v)
+            versions.append({"version": v, "published": _tos_when(d.get("at")), "edited": _tos_when(d.get("edited_at")), "hash": d.get("hash", ""),
+                             "how": d.get("captured", ""), "accepted": n, "anonymous": int(d.get("anon", 0))})
+    except Exception as e:
+        print(f"[ToS Versions Read Error] {e}")
+        return jsonify({"success": False, "error": "Could not read the record. Please try again."}), 500
+    return jsonify({"success": True, "current": get_tos_version(fresh=True), "versions": versions})
+
+
+@app.route("/api/owner/tos/version/<int:v>")
+@owner_only
+def api_owner_tos_version(v):
+    """The saved text of one version, as it was when people agreed to it."""
+    doc = (db_settings.find_one({"_id": f"tosver:{v}"}) if db_settings is not None else _TOS_LOCAL_RECORDS["versions"].get(v)) or {}
+    if not doc.get("text"):
+        return jsonify({"success": False, "error": "No text was saved for that version."}), 404
+    return jsonify({"success": True, "version": v, "text": doc["text"], "hash": doc.get("hash", ""), "saved": _tos_when(doc.get("edited_at"))})
+
+
 @app.route("/api/owner/tos/channel", methods=["POST"])
 @owner_only
 def api_owner_tos_channel():
@@ -3334,6 +3457,8 @@ def api_owner_tos_save():
         _TOS_LOCAL_VERSION["v"] += 1
         version = _TOS_LOCAL_VERSION["v"]
     _TOSV["at"] = 0.0
+    if not reset and version >= 1:
+        tos_snapshot(version, text, "publish" if publish else "edit")    # keeps the text of this version (a quiet edit refreshes it)
     out = {"success": True, "text": get_tos(), "default": reset, "version": version, "published": publish}
     if publish:
         out["announced"], out["note"] = announce_tos_update(version, request.url_root)

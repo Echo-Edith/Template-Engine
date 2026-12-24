@@ -1475,6 +1475,14 @@ body.tos-locked { overflow: hidden; }
 <p class="own-note" style="margin-top:6px;"><b>Save quietly</b> fixes a typo and nobody is asked again. <b>Publish update</b> makes everyone agree to the new version before they can keep using the site, and posts a notice in the channel below.</p>
 <div class="own-row" style="margin-top:4px;"><a class="btn-glass btn-secondary-link" href="/terms" target="_blank" rel="noopener" style="text-align:center;text-decoration:none;">Preview in new tab</a><button class="btn-glass btn-secondary-link" onclick="rulesResetTos()">Use default text</button></div>
 </div>
+<div class="editor-card"><div class="label-heading">Agreement record</div>
+<p class="own-note">Every published version is saved here with the people who agreed to it and when. Only logged-in people can be named; visitors who were not logged in are just counted.</p>
+<div id="tos-rec-list" class="own-note" style="margin-top:6px;">Loading...</div>
+<label class="label-heading" for="tos-rec-uid" style="margin-top:10px;">Look up a person</label>
+<div class="own-row"><input class="form-control" id="tos-rec-uid" inputmode="numeric" autocomplete="off" maxlength="22" placeholder="Discord user ID"><button class="btn-glass" id="tos-rec-go" onclick="tosRecordLookup()">Look up</button></div>
+<div id="tos-rec-out" class="own-note" style="margin-top:8px;"></div>
+<pre id="tos-rec-text" class="own-note" style="display:none; margin-top:8px; white-space:pre-wrap; max-height:260px; overflow:auto; font-family:inherit;"></pre>
+</div>
 <div class="editor-card"><div class="label-heading">Update notice channel</div>
 <p class="own-note">When you publish an update, the bot posts "Terms of Service updated" here and asks people to visit the website. You can also run <code>/tosnotice</code> in the channel you want. Leave this empty to post nothing.</p>
 <div class="own-row"><input class="form-control" id="tos-chan" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="Channel ID"><button class="btn-glass" id="tos-chan-save" onclick="rulesSaveChannel()">Save channel</button></div>
@@ -3553,6 +3561,7 @@ async function rulesLoad() {
     if (t.success) { document.getElementById('tos-edit').value = t.text; tosCount(); }
     const i = await ownApi('/api/owner/tos/info');
     if (i.success) { document.getElementById('tos-chan').value = i.channel_id || ''; tosVerNote(i.version); }
+    tosRecordLoad();
 }
 function tosVerNote(v) {
     document.getElementById('tos-ver').textContent = typeof v !== 'number' ? '' : v < 1 ? 'Nothing has been published yet, so nobody sees the agree pop-up.' : 'Published version ' + v + '. Anyone who has not agreed to version ' + v + ' sees the agree pop-up.';
@@ -3591,7 +3600,41 @@ async function rulesSaveTos(publish) {
         const r = await ownApi('/api/owner/tos', {text: document.getElementById('tos-edit').value, publish: !!publish});
         let text = r.success ? (publish ? 'Version ' + r.version + ' published. ' + (r.note || '') : 'Terms of Service saved. Nobody is asked to agree again.') : (r.error || 'Failed.');
         ownMsg(text, !!r.success && (!publish || r.announced !== false || !r.note));
-        if (r.success) tosVerNote(r.version);
+        if (r.success) { tosVerNote(r.version); tosRecordLoad(); }
+    } finally { btn.disabled = false; btn.classList.remove('is-loading'); }
+}
+function tosRecEl(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+async function tosRecordLoad() {
+    const box = document.getElementById('tos-rec-list'); if (!box) return;
+    const r = await ownApi('/api/owner/tos/record');
+    box.textContent = '';
+    if (!r.success) { box.textContent = r.error || 'Could not load the record.'; return; }
+    if (!r.versions.length) { box.textContent = 'Nothing yet. A version is saved here when you press Publish update.'; return; }
+    r.versions.forEach(v => {
+        const row = tosRecEl('div', null, 'own-row'); row.style.alignItems = 'center'; row.style.marginBottom = '4px';
+        const label = 'Version ' + v.version + (v.version === r.current ? ' (current)' : '') + ': ' + v.accepted + ' logged-in, ' + v.anonymous + ' not logged in. Published ' + (v.published || 'earlier') + '.';
+        const t = tosRecEl('span', label, 'own-small'); t.style.flex = '1 1 220px';
+        const b = tosRecEl('button', 'View text', 'btn-glass btn-secondary-link'); b.type = 'button';
+        b.onclick = () => tosRecordText(v.version);
+        row.append(t, b); box.appendChild(row);
+    });
+}
+async function tosRecordText(v) {
+    const r = await ownApi('/api/owner/tos/version/' + v);
+    const pre = document.getElementById('tos-rec-text');
+    if (!r.success) { ownMsg(r.error || 'Failed.', false); return; }
+    pre.textContent = 'Version ' + r.version + ' (fingerprint ' + r.hash + ', saved ' + r.saved + ')\n\n' + r.text; pre.style.display = 'block';
+}
+async function tosRecordLookup() {
+    const id = document.getElementById('tos-rec-uid').value.trim(), out = document.getElementById('tos-rec-out'), btn = document.getElementById('tos-rec-go');
+    if (btn.disabled) return;
+    btn.disabled = true; btn.classList.add('is-loading');
+    try {
+        const r = await ownApi('/api/owner/tos/record?user_id=' + encodeURIComponent(id));
+        out.textContent = '';
+        if (!r.success) { out.textContent = r.error || 'Failed.'; return; }
+        out.appendChild(tosRecEl('div', r.agreements.length ? (r.agreed_current ? 'Agreed to the current version (' + r.current + ').' : 'Has NOT agreed to the current version (' + r.current + ').') : 'No agreement on record for this ID.'));
+        r.agreements.forEach(a => out.appendChild(tosRecEl('div', 'Version ' + a.version + ', ' + a.at + (a.username ? ', as ' + a.username : '') + (a.text_changed_since ? ' (the text was edited quietly after this)' : '') + '. Fingerprint ' + a.hash + '.')));
     } finally { btn.disabled = false; btn.classList.remove('is-loading'); }
 }
 async function rulesResetTos() {
