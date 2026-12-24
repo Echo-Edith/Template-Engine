@@ -4519,6 +4519,7 @@ class CommandsCog(commands.Cog):
         embed.add_field(name="Person Can Close", value="`On`" if tget(c, "user_close") else "`Off`", inline=True)
         hrs = int(tget(c, "autoclose_hours") or 0)
         embed.add_field(name="Auto-Close", value=f"`{hrs}h` without a message" if hrs else "`Off`", inline=True)
+        embed.add_field(name="Transcript Links", value="`Private` (sign-in needed)" if tget(c, "transcript_private") else "`Anyone with the link`", inline=True)
         embed.add_field(name="Blacklisted", value=f"`{len(c.get('blacklist') or [])}` people", inline=True)
         embed.add_field(name="Saved Replies", value=f"`{len(c.get('tags') or {})}`", inline=True)
         embed.add_field(name="Welcome Message", value=(tget(c, "welcome") or "Default")[:300], inline=False)
@@ -4559,6 +4560,13 @@ class CommandsCog(commands.Cog):
         t["blacklist"] = lst
         save_guild_config(interaction.guild.id)
         await interaction.response.send_message(embed=embed_ok("Blacklist", text), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    @ticket_group.command(name="transcriptaccess", description="Choose who can open the website link of a closed ticket (admins).")
+    @app_commands.describe(private="On: only people in the ticket and server admins, after signing in. Off: anyone with the link.")
+    async def ticket_transcript_access(self, interaction: discord.Interaction, private: bool):
+        self._tcfg(interaction.guild.id)["transcript_private"] = private
+        save_guild_config(interaction.guild.id)
+        await interaction.response.send_message(embed=embed_ok("Transcript Links", "New transcript links are **private**: people must sign in with Discord, and only people who were in the ticket and server Administrators can open them. Links already sent keep working the way they were made." if private else "New transcript links open for anyone who has the link. Links already sent keep working the way they were made."), ephemeral=True)
 
     autoclose_group = app_commands.Group(name="autoclose", description="Close quiet tickets automatically (admins).", parent=ticket_group)
 

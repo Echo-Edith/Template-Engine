@@ -4,6 +4,7 @@ from datetime import datetime, timezone, timedelta
 import json
 import re
 import hashlib
+import hmac
 import asyncio
 import requests
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for, abort, render_template_string, g, make_response
@@ -1269,33 +1270,120 @@ _TRANSCRIPT_MISSING = """<!doctype html><meta charset="utf-8"><meta name="viewpo
 <div><h1 style="margin:0 0 8px;font-size:24px;color:#f2f3f5">Transcript not found</h1><p style="margin:0;color:#949ba4;max-width:420px">This link is wrong, or the transcript was deleted. Online copies are kept for 180 days. The full text file stays in your server's log channel.</p></div>"""
 
 
-@app.route("/t/<token>")
-def ticket_transcript(token):
-    doc = None
+_PRIVATE_HEADERS = {**_TRANSCRIPT_HEADERS, "Cache-Control": "private, no-store"}
+_TRANSCRIPT_GATE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Private transcript</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#313338;color:#dbdee1;font:16px system-ui,sans-serif;text-align:center;padding:24px">
+<div><h1 style="margin:0 0 8px;font-size:24px;color:#f2f3f5">{title}</h1><p style="margin:0 auto 18px;color:#949ba4;max-width:420px">{text}</p>{button}</div>"""
+_WEBGUILDS_FRESH_DAYS = 14
+
+
+def _transcript_roles(doc: dict):
+    """Who this visitor is for this transcript: ('ok'|'login'|'denied', is_manager).
+    Link-only transcripts are open to anyone with the link. Private ones need a Discord login, and then the person must be the one
+    who opened the ticket, took part in it, closed or claimed it, an Administrator or owner of that server, or the site owner/staff."""
+    user = session.get("user") or {}
+    uid = str(user.get("id") or "")
+    manager = False
+    if uid:
+        gid = str((doc.get("guild") or {}).get("id") or "")
+        if uid in OWNER_IDS or uid in HARDCODED_STAFF:
+            manager = True
+        elif gid and db_settings is not None:
+            try:
+                w = db_settings.find_one({"_id": f"webguilds:{uid}"}) or {}
+                fresh = datetime.now(timezone.utc).timestamp() - float(w.get("at", 0)) < _WEBGUILDS_FRESH_DAYS * 86400
+                manager = fresh and any(str(g.get("id")) == gid for g in (w.get("guilds") or []))
+            except Exception as e:
+                print(f"[Transcript Access Error] {e}")
+    if doc.get("access") != "private":
+        return "ok", manager
+    if not uid:
+        return "login", False
+    if manager or uid in [str(v) for v in (doc.get("viewers") or [])]:
+        return "ok", manager
+    return "denied", False
+
+
+def _transcript_gate_page(state: str, token: str):
+    if state == "login":
+        page = _TRANSCRIPT_GATE.format(title="This transcript is private", text="Sign in with Discord to check if you have access. People who were in the ticket, and server Administrators, can open it.",
+                                       button=f'<a href="/login?t={token}" style="display:inline-block;padding:10px 20px;border-radius:8px;background:#5865f2;color:#fff;text-decoration:none;font-weight:600">Sign in with Discord</a>')
+        return page, 401, {"Content-Type": "text/html; charset=utf-8", **_PRIVATE_HEADERS}
+    page = _TRANSCRIPT_GATE.format(title="You do not have access", text="This transcript is private. Only people who were in the ticket and server Administrators can open it. If you are an Administrator and just got the role, sign in again to refresh your access.",
+                                   button=f'<a href="/login?t={token}&force=1" style="display:inline-block;padding:10px 20px;border-radius:8px;background:#4e5058;color:#fff;text-decoration:none;font-weight:600">Sign in again</a>')
+    return page, 403, {"Content-Type": "text/html; charset=utf-8", **_PRIVATE_HEADERS}
+
+
+def _transcript_csrf(token: str) -> str:
+    uid = str((session.get("user") or {}).get("id") or "")
+    return hmac.new(app.secret_key.encode(), f"transcript-delete|{token}|{uid}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _load_transcript(token: str, projection=None):
     if _TRANSCRIPT_TOKEN.match(token) and db_transcripts is not None:
         try:
-            doc = db_transcripts.find_one({"_id": token}, {"expire_at": 0})
+            return db_transcripts.find_one({"_id": token}, projection or {"expire_at": 0})
         except Exception as e:
             print(f"[Transcript Read Error] {e}")
+    return None
+
+
+@app.route("/t/<token>")
+def ticket_transcript(token):
+    doc = _load_transcript(token)
     if not doc:
         return _TRANSCRIPT_MISSING, 404, {"Content-Type": "text/html; charset=utf-8", **_TRANSCRIPT_HEADERS}
-    data = {k: v for k, v in doc.items() if k != "_id"}
+    state, manager = _transcript_roles(doc)
+    if state != "ok":
+        return _transcript_gate_page(state, token)
+    data = {k: v for k, v in doc.items() if k not in ("_id", "viewers", "access")}
     data["token"] = token
-    return render_template("transcript.html", data=data), 200, {"Content-Type": "text/html; charset=utf-8", **_TRANSCRIPT_HEADERS}
+    if manager:
+        data["can_delete"] = True
+        data["csrf"] = _transcript_csrf(token)
+    headers = _PRIVATE_HEADERS if doc.get("access") == "private" else _TRANSCRIPT_HEADERS
+    if manager:
+        headers = {**headers, "Content-Security-Policy": headers["Content-Security-Policy"].replace("form-action 'none'", "form-action 'self'")}
+    return render_template("transcript.html", data=data), 200, {"Content-Type": "text/html; charset=utf-8", **headers}
+
+
+@app.route("/t/<token>/delete", methods=["POST"])
+def ticket_transcript_delete(token):
+    """An Administrator of the server (or the site owner) removes the saved copy. The text file in the Discord log stays."""
+    doc = _load_transcript(token, {"guild": 1, "access": 1, "viewers": 1})
+    if not doc:
+        return _TRANSCRIPT_MISSING, 404, {"Content-Type": "text/html; charset=utf-8", **_TRANSCRIPT_HEADERS}
+    state, manager = _transcript_roles(doc)
+    if not manager or not hmac.compare_digest(str(request.form.get("csrf", "")), _transcript_csrf(token)):
+        return "Not allowed", 403, {"Content-Type": "text/plain", **_PRIVATE_HEADERS}
+    try:
+        db_transcripts.delete_one({"_id": token})
+        db_transcript_files.delete_many({"token": token})
+    except Exception as e:
+        print(f"[Transcript Delete Error] {e}")
+        return "Could not delete it. Please try again.", 500, {"Content-Type": "text/plain", **_PRIVATE_HEADERS}
+    return redirect(url_for("ticket_transcript", token=token))
 
 
 @app.route("/t/<token>/f/<int:n>")
 def ticket_transcript_file(token, n):
-    """A picture somebody sent in the ticket. Discord links expire, so the bot saved a copy."""
+    """A picture somebody sent in the ticket. Discord links expire, so the bot saved a copy. Private transcripts check access here too."""
     doc = None
+    private = False
     if _TRANSCRIPT_TOKEN.match(token) and 0 <= n < 100 and db_transcript_files is not None:
         try:
-            doc = db_transcript_files.find_one({"_id": f"{token}:{n}"})
+            owner_doc = _load_transcript(token, {"guild": 1, "access": 1, "viewers": 1})
+            if owner_doc is not None:
+                state, _ = _transcript_roles(owner_doc)
+                if state != "ok":
+                    return "Not found", 404, {"Content-Type": "text/plain", **_PRIVATE_HEADERS}
+                private = owner_doc.get("access") == "private"
+                doc = db_transcript_files.find_one({"_id": f"{token}:{n}"})
         except Exception as e:
             print(f"[Transcript File Error] {e}")
     if not doc or doc.get("mime") not in ("image/png", "image/jpeg", "image/gif", "image/webp"):
         return "Not found", 404, {"Content-Type": "text/plain", **_TRANSCRIPT_HEADERS}
-    headers = {**_TRANSCRIPT_HEADERS, "Content-Type": doc["mime"], "Cache-Control": "private, max-age=86400", "Content-Security-Policy": "default-src 'none'; sandbox"}
+    headers = {**_TRANSCRIPT_HEADERS, "Content-Type": doc["mime"], "Cache-Control": "private, no-store" if private else "private, max-age=86400", "Content-Security-Policy": "default-src 'none'; sandbox"}
     return bytes(doc["data"]), 200, headers
 
 
@@ -1481,7 +1569,7 @@ def api_ticketdash_apply():
                 settings[key] = max(lo, min(hi, int(s[key])))
         except (TypeError, ValueError):
             pass
-    for key in ("claim", "user_close"):
+    for key in ("claim", "user_close", "transcript_private"):
         if isinstance(s.get(key), bool):
             settings[key] = s[key]
     pn = data.get("panel") if isinstance(data.get("panel"), dict) else {}
@@ -2722,6 +2810,9 @@ def login():
     to = re.sub(r"[^a-z]", "", str(request.args.get("to", "")).lower())[:20]
     if to:
         session["after_login"] = to
+    t = str(request.args.get("t", ""))
+    if _TRANSCRIPT_TOKEN.match(t):      # a private transcript link: come back to it after signing in
+        session["after_login_t"] = t
     if not DISCORD_CLIENT_ID or not DISCORD_REDIRECT_URI:
         return "Discord Auth configuration missing.", 500
     scope = "identify guilds"
@@ -2796,6 +2887,9 @@ def callback():
     except Exception as e:
         print(f"[OAuth Callback Error] {e}")
 
+    back_t = session.pop("after_login_t", "")
+    if _TRANSCRIPT_TOKEN.match(back_t or ""):
+        return redirect(url_for("ticket_transcript", token=back_t))
     back = session.pop("after_login", "")
     return redirect(url_for("index", page=back) if back else url_for("index"))
 

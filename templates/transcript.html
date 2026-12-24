@@ -16,6 +16,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
 body { font-family: "gg sans", "Noto Sans", "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.375; display: flex; flex-direction: column; height: 100dvh; }
 a { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
 header.top { flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 48px; border-bottom: 1px solid #26272b; box-shadow: 0 1px 0 rgba(4,4,5,.04), 0 1.5px 0 rgba(6,6,7,.05); background: var(--bg); min-width: 0; }
+header.top form.del { margin-left: auto; flex: none; } header.top form.del button { background: transparent; color: #f23f43; border: 1px solid #f23f43; border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; } header.top form.del button:hover, header.top form.del button:focus-visible { background: #f23f43; color: #fff; outline: none; }
 header.top .gicon { width: 28px; height: 28px; border-radius: 50%; background: var(--blurple); color: #fff; font-weight: 700; font-size: 13px; display: grid; place-items: center; flex: none; overflow: hidden; }
 header.top .gicon img { width: 100%; height: 100%; display: block; }
 header.top .hash { color: var(--muted); font-size: 24px; line-height: 1; flex: none; }
@@ -107,6 +108,18 @@ img.emoji { width: 22px; height: 22px; vertical-align: -5px; object-fit: contain
 </header>
 <div id="scroller"><div id="list"></div></div>
 <script id="td" type="application/json">{{ data|tojson }}</script>
+<script>
+(function () {
+  // Only server Administrators (and the site owner) get this: removes the saved copy of this transcript from the website.
+  var D = JSON.parse(document.getElementById('td').textContent);
+  if (!D.can_delete) return;
+  var f = document.createElement('form'); f.method = 'post'; f.action = '/t/' + encodeURIComponent(D.token) + '/delete'; f.className = 'del';
+  f.onsubmit = function () { return confirm('Delete this saved transcript from the website? The text file in your Discord log channel stays.'); };
+  var i = document.createElement('input'); i.type = 'hidden'; i.name = 'csrf'; i.value = D.csrf;
+  var b = document.createElement('button'); b.type = 'submit'; b.textContent = 'Delete transcript';
+  f.append(i, b); document.querySelector('header.top').appendChild(f);
+})();
+</script>
 <script>
 (function () {
 'use strict';

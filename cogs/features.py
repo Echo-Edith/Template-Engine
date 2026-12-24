@@ -3270,7 +3270,7 @@ def find_open_ticket(guild_id: int, user_id: int, kind: str) -> Optional[dict]:
     return None
 
 
-TICKET_DEFAULTS = {"welcome": "", "limit": 1, "claim": True, "autoclose_hours": 0, "user_close": True}
+TICKET_DEFAULTS = {"welcome": "", "limit": 1, "claim": True, "autoclose_hours": 0, "user_close": True, "transcript_private": False}
 TICKET_LIMIT_KINDS = {"support"}  # the per-person limit only counts these (premium purchases and shop orders are not limited)
 TICKET_AUTOCLOSE = {"last": 0.0}
 
@@ -3584,7 +3584,13 @@ async def _make_web_transcript(bot, channel, ticket, messages, closed_by, reason
         names["c"][str(cid)] = ch.name[:90] if ch else "deleted-channel"
 
     now = datetime.now(timezone.utc)
-    doc = {"_id": token, "v": 1, "guild": {"id": str(guild.id), "name": guild.name[:100], "icon": str(guild.icon.replace(size=64, static_format="png").url) if guild.icon else ""},
+    # Who may open the page when the server chose "private": everyone who was in the ticket, plus the person who closed or claimed it.
+    # (Server Administrators and the site owner are checked by the website itself.)
+    private = bool(tget(ticket_cfg(guild.id), "transcript_private"))
+    viewers = {int(ticket.get("user_id") or 0), int(closed_by.id), int(ticket.get("claimed_by") or 0)}
+    viewers.update(int(m.author.id) for m in messages if not getattr(m.author, "bot", False))
+    viewers.discard(0)
+    doc = {"_id": token, "v": 1, "access": "private" if private else "link", "viewers": [str(v) for v in sorted(viewers)[:300]], "guild": {"id": str(guild.id), "name": guild.name[:100], "icon": str(guild.icon.replace(size=64, static_format="png").url) if guild.icon else ""},
            "channel": {"name": channel.name, "topic": (channel.topic or "")[:300]},
            "ticket": {"id": int(ticket["ticket_id"]), "subject": str(ticket.get("subject", ""))[:200]},
            "closed_by": {"id": str(closed_by.id), "n": getattr(closed_by, "display_name", str(closed_by))[:80]},
@@ -4770,7 +4776,7 @@ def _dash_cfg_view(guild: discord.Guild) -> dict:
     return {"category_id": str(cfg.get("category_id") or ""), "staff_role_id": str(cfg.get("staff_role_id") or ""),
             "log_channel_id": str(cfg.get("log_channel_id") or ""), "welcome": str(tget(cfg, "welcome") or ""),
             "limit": int(tget(cfg, "limit") or 1), "claim": bool(tget(cfg, "claim")),
-            "autoclose_hours": int(tget(cfg, "autoclose_hours") or 0), "user_close": bool(tget(cfg, "user_close")),
+            "autoclose_hours": int(tget(cfg, "autoclose_hours") or 0), "user_close": bool(tget(cfg, "user_close")), "transcript_private": bool(tget(cfg, "transcript_private")),
             "panels": panels}
 
 
@@ -4915,7 +4921,7 @@ async def _dash_apply(bot, p: dict, by: str) -> str:
                 t[key] = max(lo, min(hi, int(settings[key])))
             except (TypeError, ValueError):
                 pass
-    for key in ("claim", "user_close"):
+    for key in ("claim", "user_close", "transcript_private"):
         if key in settings:
             t[key] = bool(settings[key])
     cfg["tickets"] = t
@@ -5596,10 +5602,10 @@ def publish_owner_data(bot, force: bool = False):
     due = now - OWNER_PUBLISH["full_at"] >= OWNER_DATA_FULL_EVERY
     try:
         if force or changed or due:
-            db_settings.update_one({"_id": "owner_guilds"}, {"$set": {"guilds": guilds, "updated_at": now}}, upsert=True)
+            db_settings.update_one({"_id": "owner_guilds"}, {"$set": {"guilds": guilds, **beat, **extra}}, upsert=True)
             OWNER_PUBLISH["hash"], OWNER_PUBLISH["full_at"] = digest, now
         else:
-            db_settings.update_one({"_id": "owner_guilds"}, {"$set": {"updated_at": now}})
+            db_settings.update_one({"_id": "owner_guilds"}, {"$set": {**beat, **extra}})
     except Exception as e:
         print(f"[Owner Data Error] {e!r}")
 

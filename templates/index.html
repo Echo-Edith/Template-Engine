@@ -1221,6 +1221,7 @@ body.tos-locked { overflow: hidden; }
 </div>
 <label class="td-chk"><input type="checkbox" id="td-claim" checked> Staff can claim tickets</label>
 <label class="td-chk"><input type="checkbox" id="td-uclose" checked> The person who opened a ticket can close it</label>
+<label class="td-chk"><input type="checkbox" id="td-tpriv"> Transcript links are private (people sign in with Discord; only people in the ticket and server admins can open them)</label>
 </div>
 
 <div class="editor-card">
@@ -2590,6 +2591,7 @@ function tdRender() {
     document.getElementById('td-auto').value = c.autoclose_hours || 0;
     document.getElementById('td-claim').checked = c.claim !== false;
     document.getElementById('td-uclose').checked = c.user_close !== false;
+    document.getElementById('td-tpriv').checked = c.transcript_private === true;
     const warn = [];
     if (!s.bot.manage_channels) warn.push('Give the bot the Manage Channels permission so it can create channels and open tickets.');
     if (!s.bot.manage_roles) warn.push('Give the bot the Manage Roles permission if you want it to create the staff role.');
@@ -2633,7 +2635,7 @@ async function tdApply() {
     const body = {guild_id: TD.gid, category: tdRead('cat'), staff_role: tdRead('role'), log_channel: tdRead('log', true),
         settings: {welcome: document.getElementById('td-welcome').value, limit: parseInt(document.getElementById('td-limit').value, 10) || 1,
             autoclose_hours: parseInt(document.getElementById('td-auto').value, 10) || 0,
-            claim: document.getElementById('td-claim').checked, user_close: document.getElementById('td-uclose').checked},
+            claim: document.getElementById('td-claim').checked, user_close: document.getElementById('td-uclose').checked, transcript_private: document.getElementById('td-tpriv').checked},
         panel: {post: document.getElementById('td-panel-on').checked, title: document.getElementById('td-p-title').value, description: document.getElementById('td-p-desc').value,
             button_label: document.getElementById('td-p-btn').value, channel: tdRead('pnl', true)}};
     const made = ['cat', 'role', 'log'].filter(k => document.getElementById('td-' + k + '-sel').value === 'new').length;
