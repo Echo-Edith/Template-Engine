@@ -3303,12 +3303,14 @@ def ticket_welcome_text(cfg: dict, user, guild, number: int) -> str:
 
 async def create_ticket(guild: discord.Guild, user: discord.abc.User, kind: str, subject: str, details: str = "",
                         extra_fields: Optional[List[Tuple[str, str]]] = None, panel: Optional[dict] = None,
-                        number: Optional[int] = None, reopened_by=None) -> Tuple[Optional[discord.TextChannel], str]:
-    """Opens a private ticket channel. Returns (channel, "") or (None / existing channel, reason)."""
+                        number: Optional[int] = None, reopened_by=None, ticket_type: Optional[dict] = None) -> Tuple[Optional[discord.TextChannel], str]:
+    """Opens a private ticket channel. Returns (channel, "") or (None / existing channel, reason).
+    ticket_type is one entry of panel["types"]: it can have its own category and staff role, and gives the channel its name."""
     cfg = ticket_cfg(guild.id)
     panel = panel or {}
-    cat_id = panel.get("category_id") or cfg.get("category_id")
-    role_id = panel.get("staff_role_id") or cfg.get("staff_role_id")
+    ticket_type = ticket_type or {}
+    cat_id = ticket_type.get("category_id") or panel.get("category_id") or cfg.get("category_id")
+    role_id = ticket_type.get("staff_role_id") or panel.get("staff_role_id") or cfg.get("staff_role_id")
     category = guild.get_channel(int(cat_id)) if cat_id else None
     staff_role = guild.get_role(int(role_id)) if role_id else None
     if category is None or staff_role is None:
@@ -3328,6 +3330,7 @@ async def create_ticket(guild: discord.Guild, user: discord.abc.User, kind: str,
 
     number = number or next_ticket_number(guild.id)
     safe_name = re.sub(r"[^a-z0-9]+", "-", user.name.lower()).strip("-")[:20] or "user"
+    prefix = (re.sub(r"[^a-z0-9]+", "-", str(ticket_type.get("label", "")).lower()).strip("-")[:20] or kind) if ticket_type else kind
     full_access = dict(view_channel=True, send_messages=True, read_message_history=True, attach_files=True, embed_links=True)
     overwrites = {
         guild.default_role: discord.PermissionOverwrite(view_channel=False),
@@ -3341,7 +3344,7 @@ async def create_ticket(guild: discord.Guild, user: discord.abc.User, kind: str,
             overwrites[role] = discord.PermissionOverwrite(manage_messages=True, **full_access)
     try:
         channel = await guild.create_text_channel(
-            f"{kind}-{number:04d}-{safe_name}", category=category, overwrites=overwrites,
+            f"{prefix}-{number:04d}-{safe_name}", category=category, overwrites=overwrites,
             topic=f"Ticket #{number:04d} | {user} | {user.id}", reason=f"Ticket opened by {user}"
         )
     except Exception as e:
@@ -3351,19 +3354,23 @@ async def create_ticket(guild: discord.Guild, user: discord.abc.User, kind: str,
     ticket = {"ticket_id": number, "guild_id": guild.id, "channel_id": channel.id, "user_id": user.id, "kind": kind,
               "subject": subject[:200], "created_at": datetime.now(timezone.utc).timestamp(), "status": "open",
               "panel_id": panel.get("id", ""), "claimed_by": None}
+    if ticket_type:
+        ticket["type_id"] = str(ticket_type.get("id", ""))
+        ticket["type_label"] = str(ticket_type.get("label", ""))[:60]
     save_ticket(ticket)
+    type_name = ticket["type_label"] if ticket_type else TICKET_KINDS.get(kind, kind)
 
-    embed = discord.Embed(title=f"Ticket #{number:04d} | {TICKET_KINDS.get(kind, kind)}", color=COLOR_PURPLE)
+    embed = discord.Embed(title=f"Ticket #{number:04d} | {type_name}", color=COLOR_PURPLE)
     welcome = ticket_welcome_text(cfg, user, guild, number)
     if welcome:
         embed.description = welcome
     embed.add_field(name="Opened By", value=f"{user.mention}\n`{user.id}`", inline=True)
-    embed.add_field(name="Type", value=f"`{TICKET_KINDS.get(kind, kind)}`", inline=True)
+    embed.add_field(name="Type", value=f"`{type_name}`", inline=True)
     embed.add_field(name="Subject", value=f"`{subject[:200]}`", inline=False)
     if details:
         embed.add_field(name="Details", value=details[:1000], inline=False)
     for name, value in (extra_fields or []):
-        embed.add_field(name=name, value=value, inline=True)
+        embed.add_field(name=str(name)[:256], value=str(value)[:1024] or "-", inline=len(str(value)) <= 30 and "\n" not in str(value))
     if reopened_by is not None:
         embed.add_field(name="Reopened By", value=f"{reopened_by.mention}", inline=True)
     embed.set_footer(text="Staff: use Claim to take this ticket, Close when it is done. A transcript is saved.")
@@ -3575,7 +3582,8 @@ async def close_ticket(bot: commands.Bot, channel: discord.TextChannel, closed_b
     web_url, web_token = await make_web_transcript(bot, channel, ticket, messages, closed_by, reason)
     filename = f"transcript-{ticket['ticket_id']:04d}.txt"
     claimed = ticket.get("claimed_by")
-    header = (f"Ticket #{ticket['ticket_id']:04d} | {TICKET_KINDS.get(ticket['kind'], ticket['kind'])}\n"
+    type_name = ticket.get("type_label") or TICKET_KINDS.get(ticket["kind"], ticket["kind"])
+    header = (f"Ticket #{ticket['ticket_id']:04d} | {type_name}\n"
               f"Subject: {ticket['subject']}\nOpened by: {ticket['user_id']}\nClosed by: {closed_by} ({closed_by.id})\n"
               + (f"Claimed by: {claimed}\n" if claimed else "") + (f"Reason: {reason}\n" if reason else "")
               + f"Messages: {count}\n{'-' * 40}\n")
@@ -3586,7 +3594,7 @@ async def close_ticket(bot: commands.Bot, channel: discord.TextChannel, closed_b
     log_items = [
         ("Opened By", f"<@{ticket['user_id']}>\n`{ticket['user_id']}`"),
         ("Closed By", f"{closed_by.mention}\n`{closed_by.id}`"),
-        ("Type", f"`{TICKET_KINDS.get(ticket['kind'], ticket['kind'])}`"),
+        ("Type", f"`{type_name}`"),
         ("Server", f"`{guild.name}`\n`{guild.id}`"),
         ("Subject", f"`{ticket['subject'][:200]}`"),
         ("Messages", f"`{count}`"),
@@ -3736,8 +3744,13 @@ async def reopen_ticket(guild: discord.Guild, ticket: dict, by: discord.Member) 
             member = None
     if member is None:
         return None, "That person is not in this server any more."
+    panel = None
+    pid = str(ticket.get("panel_id") or "")
+    if pid and (ticket_cfg(guild.id).get("panels") or {}).get(pid):
+        panel = {**ticket_cfg(guild.id)["panels"][pid], "id": pid}
+    ttype = find_panel_type(panel, ticket.get("type_id")) if panel else None
     channel, note = await create_ticket(guild, member, ticket.get("kind", "support"), ticket.get("subject") or "Reopened ticket",
-                                        number=int(ticket["ticket_id"]), reopened_by=by)
+                                        panel=panel, number=int(ticket["ticket_id"]), reopened_by=by, ticket_type=ttype)
     if channel is None:
         return None, note
     ticket["status"] = "reopened"
@@ -3819,16 +3832,168 @@ class TicketPanelButton(discord.ui.DynamicItem[discord.ui.Button], template=r"ti
         await interaction.response.send_modal(TicketOpenModal("support", panel_id=self.pid))
 
 
+# --------------------------------------------------------------------
+# TICKET TYPES: a panel can offer a dropdown of topics. Each type has its own category, staff role and form questions.
+#   panel["types"] = [{"id", "label", "emoji", "desc", "category_id", "staff_role_id", "questions": [{"q", "long", "req"}]}]
+# --------------------------------------------------------------------
+TICKET_TYPES_MAX = 10          # per panel (Discord allows 25 options; ten keeps the panel readable)
+TICKET_QUESTIONS_MAX = 5       # a Discord form has at most five boxes
+TICKET_ANSWER_SHORT, TICKET_ANSWER_LONG = 200, 600   # keeps the opening message under Discord's embed size limit
+
+
+def new_type_id() -> str:
+    import uuid as _uuid
+    return _uuid.uuid4().hex[:4]
+
+
+def find_panel_type(panel: Optional[dict], type_id) -> Optional[dict]:
+    for t in (panel or {}).get("types") or []:
+        if str(t.get("id")) == str(type_id):
+            return t
+    return None
+
+
+def parse_questions(text: str) -> Tuple[List[dict], str]:
+    """"What is your order id? | *Describe the problem | ?Anything else" -> questions.
+    A leading * means a long answer box, a leading ? means the question is optional. Returns (questions, error)."""
+    out: List[dict] = []
+    for raw in str(text or "").split("|"):
+        raw = raw.strip()
+        if not raw:
+            continue
+        long = req = False
+        optional = False
+        while raw and raw[0] in "*?":
+            long = long or raw[0] == "*"
+            optional = optional or raw[0] == "?"
+            raw = raw[1:].strip()
+        if not raw:
+            continue
+        if len(raw) > 45:
+            return [], f"A question can be at most 45 characters (Discord's limit for a form label). This one is {len(raw)}: \"{raw[:40]}...\""
+        out.append({"q": raw, "long": long, "req": not optional})
+    if len(out) > TICKET_QUESTIONS_MAX:
+        return [], f"A form can have at most {TICKET_QUESTIONS_MAX} questions."
+    return out, ""
+
+
+def _type_option(t: dict) -> discord.SelectOption:
+    emoji = None
+    if t.get("emoji"):
+        try:
+            emoji = discord.PartialEmoji.from_str(str(t["emoji"]))
+        except Exception:
+            emoji = None
+    return discord.SelectOption(label=str(t.get("label", "Support"))[:100], value=str(t["id"]), description=(str(t.get("desc") or "")[:100] or None), emoji=emoji)
+
+
+class TicketTypeModal(discord.ui.Modal):
+    """The form for one ticket type: its questions, or a plain subject and details box when it has none."""
+
+    def __init__(self, pid: str, ticket_type: dict):
+        super().__init__(title=str(ticket_type.get("label", "Open A Ticket"))[:45])
+        self.pid, self.tid = pid, str(ticket_type.get("id"))
+        self.boxes: List[Tuple[dict, discord.ui.TextInput]] = []
+        questions = ticket_type.get("questions") or []
+        if not questions:
+            questions = [{"q": "Subject", "long": False, "req": True, "subject": True}, {"q": "Details", "long": True, "req": False}]
+        for q in questions[:TICKET_QUESTIONS_MAX]:
+            box = discord.ui.TextInput(label=str(q["q"])[:45], required=bool(q.get("req", True)),
+                                       style=discord.TextStyle.paragraph if q.get("long") else discord.TextStyle.short,
+                                       max_length=(100 if q.get("subject") else TICKET_ANSWER_LONG if q.get("long") else TICKET_ANSWER_SHORT))
+            self.add_item(box)
+            self.boxes.append((q, box))
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        panel = (ticket_cfg(interaction.guild.id).get("panels") or {}).get(self.pid)
+        ttype = find_panel_type(panel, self.tid)
+        if panel is None or ttype is None:
+            await interaction.followup.send(embed=embed_err("Topic Removed", "This topic was removed by an admin. Please pick another one."), ephemeral=True)
+            return
+        panel = {**panel, "id": self.pid}
+        subject, details, extra = str(ttype.get("label", "Support")), "", []
+        for q, box in self.boxes:
+            value = box.value.strip()
+            if q.get("subject"):
+                subject = value or subject
+            elif q["q"] == "Details" and not ttype.get("questions"):
+                details = value
+            elif value:
+                extra.append((q["q"], value))
+        channel, note = await create_ticket(interaction.guild, interaction.user, "support", subject, details, extra_fields=extra, panel=panel, ticket_type=ttype)
+        if channel is None:
+            await interaction.followup.send(embed=embed_err("Could Not Open Ticket", note), ephemeral=True)
+        elif note == "exists":
+            await interaction.followup.send(embed=embed_info("You Already Have A Ticket", f"Please use {channel.mention}.", COLOR_GOLD), ephemeral=True)
+        else:
+            await interaction.followup.send(embed=embed_ok("Ticket Opened", f"Go to {channel.mention}. Staff will help you there."), ephemeral=True)
+
+
+class TicketTypeSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"ticket_type:(?P<pid>[a-z0-9]{4,12})"):
+    """The topic dropdown of a panel. The panel id is in the custom id, so it keeps working after a restart."""
+
+    def __init__(self, pid: str, panel: Optional[dict] = None, options: Optional[list] = None):
+        opts = options if options is not None else [_type_option(t) for t in (panel or {}).get("types") or []]
+        select = discord.ui.Select(custom_id=f"ticket_type:{pid}", placeholder=str((panel or {}).get("button_label") or "Choose a topic")[:150],
+                                   options=opts or [discord.SelectOption(label="Support", value="none")], min_values=1, max_values=1)
+        super().__init__(select)
+        self.pid = pid
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Select, match, /):
+        return cls(match["pid"], options=list(item.options))
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await blocked_check(interaction)
+
+    async def callback(self, interaction: discord.Interaction):
+        values = (interaction.data or {}).get("values") or []
+        panel = (ticket_cfg(interaction.guild.id).get("panels") or {}).get(self.pid)
+        ttype = find_panel_type(panel, values[0] if values else "")
+        if panel is None or ttype is None:
+            await interaction.response.send_message(embed=embed_err("Topic Removed", "That topic is not available any more. Ask staff to repost the panel."), ephemeral=True)
+            return
+        await interaction.response.send_modal(TicketTypeModal(self.pid, ttype))
+        try:   # puts the dropdown back to "Choose a topic" so the same topic can be picked again
+            await interaction.message.edit(view=panel_view(self.pid, panel))
+        except Exception:
+            pass
+
+
 def build_panel_embed(panel: dict) -> discord.Embed:
     return discord.Embed(title=(panel.get("title") or "Need Help?")[:250],
-                         description=(panel.get("description") or "Press the button below to open a private ticket. Our staff will answer you there.")[:2000],
+                         description=(panel.get("description") or ("Pick a topic from the menu below to open a private ticket. Our staff will answer you there." if panel.get("types")
+                                                                   else "Press the button below to open a private ticket. Our staff will answer you there."))[:2000],
                          color=COLOR_PURPLE)
 
 
-async def post_panel(channel: discord.abc.Messageable, pid: str, panel: dict) -> discord.Message:
+def panel_view(pid: str, panel: dict) -> discord.ui.View:
+    """A dropdown of topics when the panel has ticket types, otherwise the single button."""
     view = discord.ui.View(timeout=None)
-    view.add_item(TicketPanelButton(pid, panel.get("button_label") or "Open a ticket"))
-    return await channel.send(embed=build_panel_embed(panel), view=view)
+    if panel.get("types"):
+        view.add_item(TicketTypeSelect(pid, panel))
+    else:
+        view.add_item(TicketPanelButton(pid, panel.get("button_label") or "Open a ticket"))
+    return view
+
+
+async def post_panel(channel: discord.abc.Messageable, pid: str, panel: dict) -> discord.Message:
+    return await channel.send(embed=build_panel_embed(panel), view=panel_view(pid, panel))
+
+
+async def refresh_panel_message(guild: discord.Guild, pid: str, panel: dict) -> bool:
+    """Edits the posted panel message so it shows the current types. False if the message can't be found or edited."""
+    try:
+        ch = guild.get_channel(int(panel.get("channel_id") or 0))
+        if ch is None or not panel.get("message_id"):
+            return False
+        msg = await ch.fetch_message(int(panel["message_id"]))
+        await msg.edit(embed=build_panel_embed(panel), view=panel_view(pid, panel))
+        return True
+    except Exception as e:
+        print(f"[Panel Refresh Error] {e!r}")
+        return False
 
 
 def new_panel_id() -> str:
@@ -6489,7 +6654,7 @@ async def setup(bot: commands.Bot):
     bot.add_view(TicketPanelView())
     bot.add_view(TicketCloseView())
     bot.add_view(TicketCloseRequestView())
-    bot.add_dynamic_items(TicketPanelButton, RolePanelButton)
+    bot.add_dynamic_items(TicketPanelButton, TicketTypeSelect, RolePanelButton)
     bot.add_view(SiteUnlockView())
     if HAS_CARD_LAYOUT:
         try:

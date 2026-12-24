@@ -22,6 +22,11 @@ from cogs.features import (
     list_payment_exempt,
     list_web_bans,
     get_tos_notice_channel,
+    find_panel_type,
+    parse_questions,
+    new_type_id,
+    refresh_panel_message,
+    TICKET_TYPES_MAX,
     set_tos_notice_channel,
     set_web_ban,
     user_has_premium,
@@ -179,7 +184,7 @@ PUBLIC_COMMANDS = {
     "afk", "info", "redeem", "promo", "shop", "daily", "settings",
 }
 ADMIN_COMMANDS = {
-    "groupcheck", "nick", "role", "send", "mod", "channel", "cases", "giveaway", "greeting", "messagelog", "backup", "ticket", "autorole", "rolepanel",
+    "groupcheck", "nick", "role", "send", "mod", "channel", "cases", "giveaway", "greeting", "messagelog", "backup", "ticket", "tickettype", "autorole", "rolepanel",
 }
 # /ticket subcommands that ticket staff (not only Administrators) may use
 TICKET_STAFF_SUBS = {"claim", "unclaim", "transfer", "closerequest", "reopen", "rename", "add", "remove", "tag", "oncall", "stats"}
@@ -4664,6 +4669,143 @@ class CommandsCog(commands.Cog):
         panels = ticket_cfg(interaction.guild.id).get("panels") or {}
         body = "\n".join(f"`{pid}`: {p.get('title') or 'Need Help?'} in <#{p.get('channel_id')}>" for pid, p in panels.items()) or "No panels yet. Create one with `/ticket panels create`."
         await interaction.response.send_message(embed=embed_info("Ticket Panels", body[:3900], COLOR_GOLD), ephemeral=True)
+
+    # ---- ticket types: a panel dropdown where each topic has its own category, staff role and form (admins) ----
+    tickettype_group = app_commands.Group(name="tickettype", description="Topics for a ticket panel, each with its own form (admins).", guild_only=True)
+
+    async def _panel_choices(self, interaction: discord.Interaction, current: str):
+        panels = ticket_cfg(interaction.guild.id).get("panels") or {}
+        cur = (current or "").lower()
+        return [app_commands.Choice(name=f"{(p.get('title') or 'Need Help?')[:60]} ({pid})", value=pid) for pid, p in panels.items()
+                if cur in pid or cur in (p.get("title") or "").lower()][:25]
+
+    async def _type_choices(self, interaction: discord.Interaction, current: str):
+        pid = str(getattr(interaction.namespace, "panel", "") or "")
+        panel = (ticket_cfg(interaction.guild.id).get("panels") or {}).get(pid) or {}
+        cur = (current or "").lower()
+        return [app_commands.Choice(name=f"{t.get('label', '')[:60]} ({t['id']})", value=str(t["id"])) for t in panel.get("types") or []
+                if cur in str(t["id"]) or cur in str(t.get("label", "")).lower()][:25]
+
+    def _type_panel(self, guild_id: int, pid: str):
+        panels = self._tcfg(guild_id).get("panels") or {}
+        return panels.get(str(pid).strip().lower()), str(pid).strip().lower()
+
+    @staticmethod
+    def _type_summary(t: dict) -> str:
+        qs = t.get("questions") or []
+        form = ", ".join(("*" if q.get("long") else "") + ("" if q.get("req", True) else "?") + q["q"] for q in qs) or "subject and details"
+        bits = [f"`{t['id']}` {t.get('emoji') or ''} **{t['label']}**"]
+        if t.get("desc"):
+            bits.append(f"  {t['desc']}")
+        bits.append(f"  Form: {form}")
+        if t.get("category_id"):
+            bits.append(f"  Category: <#{t['category_id']}>")
+        if t.get("staff_role_id"):
+            bits.append(f"  Staff: <@&{t['staff_role_id']}>")
+        return "\n".join(bits)
+
+    async def _type_save_and_refresh(self, interaction: discord.Interaction, pid: str, panel: dict) -> str:
+        save_guild_config(interaction.guild.id)
+        ok = await refresh_panel_message(interaction.guild, pid, panel)
+        return "The panel message is updated." if ok else "I could not edit the panel message (it may have been deleted). Run `/ticket panels create` for a new one."
+
+    @tickettype_group.command(name="add", description="Add a topic to a ticket panel. The panel turns into a dropdown.")
+    @app_commands.describe(panel="The panel to add it to.", label="Topic name, like Billing.", emoji="Optional emoji.", description="Optional short line under the name.",
+                           category="Optional. Tickets of this topic open in this category.", staff_role="Optional. This role is pinged for this topic.",
+                           questions="Up to 5 questions separated by |. Start one with * for a long answer, or ? to make it optional.")
+    @app_commands.autocomplete(panel=_panel_choices)
+    async def tickettype_add(self, interaction: discord.Interaction, panel: str, label: str, emoji: Optional[str] = None, description: Optional[str] = None,
+                             category: Optional[discord.CategoryChannel] = None, staff_role: Optional[discord.Role] = None, questions: Optional[str] = None):
+        p, pid = self._type_panel(interaction.guild.id, panel)
+        if p is None:
+            return await interaction.response.send_message(embed=embed_err("No Such Panel", "Pick one from the list, or see `/ticket panels list`."), ephemeral=True)
+        label = label.strip()
+        if not label or len(label) > 40:
+            return await interaction.response.send_message(embed=embed_err("Topic Name", "Give the topic a name of 1 to 40 characters."), ephemeral=True)
+        types = p.setdefault("types", [])
+        if len(types) >= TICKET_TYPES_MAX:
+            return await interaction.response.send_message(embed=embed_err("Too Many Topics", f"A panel can have {TICKET_TYPES_MAX} topics. Remove one first."), ephemeral=True)
+        if any(t["label"].lower() == label.lower() for t in types):
+            return await interaction.response.send_message(embed=embed_err("Already Exists", f"This panel already has a topic called {label}."), ephemeral=True)
+        qs, err = parse_questions(questions or "")
+        if err:
+            return await interaction.response.send_message(embed=embed_err("Check The Questions", err), ephemeral=True)
+        t = {"id": new_type_id(), "label": label, "emoji": (emoji or "").strip()[:60], "desc": (description or "").strip()[:100], "questions": qs}
+        if category:
+            t["category_id"] = category.id
+        if staff_role and not staff_role.is_default() and not staff_role.managed:
+            t["staff_role_id"] = staff_role.id
+        types.append(t)
+        await interaction.response.defer(ephemeral=True)
+        note = await self._type_save_and_refresh(interaction, pid, p)
+        await interaction.followup.send(embed=embed_ok("Topic Added", self._type_summary(t) + f"\n\n{note}"), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    @tickettype_group.command(name="edit", description="Change a topic. Only the things you fill in change.")
+    @app_commands.describe(panel="The panel.", topic="The topic to change.", label="New name.", emoji="New emoji (use none to remove).", description="New short line (use none to remove).",
+                           category="New category.", staff_role="New staff role.", questions="New questions, same format as /tickettype add. Use none to go back to subject and details.")
+    @app_commands.autocomplete(panel=_panel_choices, topic=_type_choices)
+    async def tickettype_edit(self, interaction: discord.Interaction, panel: str, topic: str, label: Optional[str] = None, emoji: Optional[str] = None,
+                              description: Optional[str] = None, category: Optional[discord.CategoryChannel] = None, staff_role: Optional[discord.Role] = None,
+                              questions: Optional[str] = None):
+        p, pid = self._type_panel(interaction.guild.id, panel)
+        t = find_panel_type(p, topic)
+        if t is None:
+            return await interaction.response.send_message(embed=embed_err("No Such Topic", "Pick the panel, then the topic, from the lists."), ephemeral=True)
+        if label is not None:
+            label = label.strip()
+            if not label or len(label) > 40:
+                return await interaction.response.send_message(embed=embed_err("Topic Name", "Give the topic a name of 1 to 40 characters."), ephemeral=True)
+            if any(o is not t and o["label"].lower() == label.lower() for o in p["types"]):
+                return await interaction.response.send_message(embed=embed_err("Already Exists", f"This panel already has a topic called {label}."), ephemeral=True)
+            t["label"] = label
+        none = lambda v: v.strip().lower() == "none"
+        if emoji is not None:
+            t["emoji"] = "" if none(emoji) else emoji.strip()[:60]
+        if description is not None:
+            t["desc"] = "" if none(description) else description.strip()[:100]
+        if questions is not None:
+            qs, err = ([], "") if none(questions) else parse_questions(questions)
+            if err:
+                return await interaction.response.send_message(embed=embed_err("Check The Questions", err), ephemeral=True)
+            t["questions"] = qs
+        if category:
+            t["category_id"] = category.id
+        if staff_role and not staff_role.is_default() and not staff_role.managed:
+            t["staff_role_id"] = staff_role.id
+        await interaction.response.defer(ephemeral=True)
+        note = await self._type_save_and_refresh(interaction, pid, p)
+        await interaction.followup.send(embed=embed_ok("Topic Updated", self._type_summary(t) + f"\n\n{note}"), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    @tickettype_group.command(name="remove", description="Remove a topic from a panel.")
+    @app_commands.describe(panel="The panel.", topic="The topic to remove.")
+    @app_commands.autocomplete(panel=_panel_choices, topic=_type_choices)
+    async def tickettype_remove(self, interaction: discord.Interaction, panel: str, topic: str):
+        p, pid = self._type_panel(interaction.guild.id, panel)
+        t = find_panel_type(p, topic)
+        if t is None:
+            return await interaction.response.send_message(embed=embed_err("No Such Topic", "Pick the panel, then the topic, from the lists."), ephemeral=True)
+        p["types"] = [o for o in p["types"] if o is not t]
+        if not p["types"]:
+            p.pop("types", None)
+        await interaction.response.defer(ephemeral=True)
+        note = await self._type_save_and_refresh(interaction, pid, p)
+        extra = " The panel is a single button again." if not p.get("types") else ""
+        await interaction.followup.send(embed=embed_ok("Topic Removed", f"**{t['label']}** is gone. Tickets already open keep working.{extra}\n\n{note}"), ephemeral=True)
+
+    @tickettype_group.command(name="list", description="Show the topics of a panel, or of every panel.")
+    @app_commands.describe(panel="Optional. Only this panel.")
+    @app_commands.autocomplete(panel=_panel_choices)
+    async def tickettype_list(self, interaction: discord.Interaction, panel: Optional[str] = None):
+        panels = ticket_cfg(interaction.guild.id).get("panels") or {}
+        if panel:
+            panels = {k: v for k, v in panels.items() if k == panel.strip().lower()}
+        blocks = []
+        for pid, p in panels.items():
+            ts = p.get("types") or []
+            head = f"**{p.get('title') or 'Need Help?'}** (`{pid}`)"
+            blocks.append(head + ("\n" + "\n".join(self._type_summary(t) for t in ts) if ts else "\nNo topics: it is one button. Add some with `/tickettype add`."))
+        body = "\n\n".join(blocks) or "No panels yet. Create one with `/ticket panels create`."
+        await interaction.response.send_message(embed=embed_info("Ticket Topics", body[:3900], COLOR_GOLD), ephemeral=True, allowed_mentions=NO_PINGS)
 
     # ---- auto roles and role panels (admins; the website dashboard can create panels) ----
     autorole_group = app_commands.Group(name="autorole", description="Roles that every new member gets (admins).", guild_only=True)
