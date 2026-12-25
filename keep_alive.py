@@ -66,6 +66,7 @@ db_sec_log = None
 db_sec_blocks = None
 db_sec_alerts = None
 db_owner_jobs = None
+db_updates = None
 db_transcripts = None
 db_transcript_files = None
 LOCAL_WEB_USERS = {}
@@ -104,6 +105,7 @@ if MONGO_URI:
         except Exception as _e:
             print(f"[Security Index Error] {_e}")
         db_owner_jobs = db["owner_jobs"]
+        db_updates = db["site_updates"]
         db_tos_accept = db["tos_acceptances"]
         try:
             db_tos_accept.create_index([("user_id", 1), ("version", -1)])
@@ -3429,6 +3431,26 @@ def terms_page():
     resp = make_response(render_template_string(TERMS_PAGE, blocks=blocks, summary=summary, version=get_tos_version(), updated=updated))
     resp.headers["Cache-Control"] = "no-cache"
     return resp
+
+
+_UPDATES_CACHE = {"at": 0.0, "items": []}
+
+
+@app.route("/api/updates")
+def api_updates():
+    """The latest messages of the updates channel, for the What's new pop-up. Read at most once a minute per server instance."""
+    now = datetime.now(timezone.utc).timestamp()
+    if now - _UPDATES_CACHE["at"] > 60:
+        items = []
+        if db_updates is not None:
+            try:
+                for d in db_updates.find({}, {"_id": 0}).sort("at", -1).limit(10):
+                    items.append({"id": str(d.get("id", "")), "at": float(d.get("at") or 0), "edited": float(d.get("edited") or 0), "text": str(d.get("text") or "")})
+            except Exception as e:
+                print(f"[Updates Read Error] {e}")
+                items = _UPDATES_CACHE["items"]
+        _UPDATES_CACHE.update(at=now, items=items)
+    return jsonify({"success": True, "updates": _UPDATES_CACHE["items"]}), 200, {"Cache-Control": "public, max-age=60"}
 
 
 @app.route("/api/tos")

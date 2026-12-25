@@ -53,6 +53,7 @@ db_tickets = None
 db_transcripts = None
 db_transcript_files = None
 db_owner_jobs = None
+db_updates = None
 db_import_requests = None
 db_shop_requests = None
 db_web_users = None
@@ -141,6 +142,7 @@ if MONGO_URI:
             except Exception as _e:
                 print(f"[Transcript Index] {_e}")
         db_owner_jobs = db["owner_jobs"]
+        db_updates = db["site_updates"]
         db_import_requests = db["import_requests"]
         db_shop_requests = db["shop_requests"]
         db_web_users = db["web_users"]
@@ -5629,6 +5631,41 @@ def _health_small(bot) -> dict:
             "dpy": discord.__version__, "py": platform.python_version(), "eg_mb": snap["mb"], "eg_h": snap["hours"]}
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# "What's new?" pop-up on the website: the messages posted in the updates channel are copied to the database as they
+# are posted, so nothing has to ask Discord or the database over and over.
+# ---------------------------------------------------------------------------------------------------------------
+UPDATES_CHANNEL_ID = int(os.environ.get("UPDATES_CHANNEL_ID") or 1567477641861144618)
+UPDATES_KEEP = 20
+
+
+def update_doc(message) -> Optional[dict]:
+    """The saved form of one message of the updates channel, or None when it has no text."""
+    text = (message.clean_content or "").strip()[:4000]
+    if not text:
+        return None
+    edited = message.edited_at.timestamp() if getattr(message, "edited_at", None) else 0
+    return {"_id": str(message.id), "id": str(message.id), "at": message.created_at.timestamp(), "edited": edited, "text": text}
+
+
+def save_update(message) -> bool:
+    if db_updates is None:
+        return False
+    doc = update_doc(message)
+    try:
+        if doc is None:
+            db_updates.delete_one({"_id": str(message.id)})
+            return False
+        db_updates.replace_one({"_id": doc["_id"]}, doc, upsert=True)
+        old = list(db_updates.find({}, {"_id": 1}).sort("at", -1).skip(UPDATES_KEEP))
+        if old:
+            db_updates.delete_many({"_id": {"$in": [o["_id"] for o in old]}})
+        return True
+    except Exception as e:
+        print(f"[Updates Error] could not save an update: {e!r}")
+        return False
+
+
 def publish_owner_data(bot, force: bool = False):
     """Saves the list of servers, channels, categories and roles so the website panel can show them.
     The big list is only uploaded when it changed (or every OWNER_DATA_FULL_EVERY seconds, for the member counts).
@@ -5700,8 +5737,53 @@ class FeaturesCog(commands.Cog):
         load_runtime_state()
         self.scheduler_loop.start()
         self.owner_jobs_loop.start()
+        self._updates_task = asyncio.create_task(self._updates_backfill())
+
+    async def _updates_backfill(self):
+        """Once at start: copy the latest messages of the updates channel, in case some were posted while the bot was off."""
+        try:
+            await self.bot.wait_until_ready()
+            if db_updates is None:
+                return
+            ch = self.bot.get_channel(UPDATES_CHANNEL_ID) or await self.bot.fetch_channel(UPDATES_CHANNEL_ID)
+            n = 0
+            async for m in ch.history(limit=15):
+                if await asyncio.to_thread(save_update, m):
+                    n += 1
+            print(f"[Updates] copied {n} message(s) from the updates channel")
+        except Exception as e:
+            print(f"[Updates Error] could not read the updates channel (does the bot have access?): {e!r}")
+
+    @commands.Cog.listener("on_message")
+    async def updates_on_message(self, message: discord.Message):
+        if message.channel.id == UPDATES_CHANNEL_ID and db_updates is not None:
+            await asyncio.to_thread(save_update, message)
+
+    @commands.Cog.listener("on_raw_message_edit")
+    async def updates_on_edit(self, payload: discord.RawMessageUpdateEvent):
+        if payload.channel_id != UPDATES_CHANNEL_ID or db_updates is None:
+            return
+        try:
+            ch = self.bot.get_channel(payload.channel_id) or await self.bot.fetch_channel(payload.channel_id)
+            await asyncio.to_thread(save_update, await ch.fetch_message(payload.message_id))
+        except Exception as e:
+            print(f"[Updates Error] could not refresh an edited update: {e!r}")
+
+    @commands.Cog.listener("on_raw_message_delete")
+    async def updates_on_delete(self, payload: discord.RawMessageDeleteEvent):
+        if payload.channel_id == UPDATES_CHANNEL_ID and db_updates is not None:
+            await asyncio.to_thread(db_updates.delete_one, {"_id": str(payload.message_id)})
+
+    @commands.Cog.listener("on_raw_bulk_message_delete")
+    async def updates_on_bulk_delete(self, payload: discord.RawBulkMessageDeleteEvent):
+        if payload.channel_id == UPDATES_CHANNEL_ID and db_updates is not None:
+            await asyncio.to_thread(db_updates.delete_many, {"_id": {"$in": [str(i) for i in payload.message_ids]}})
 
     async def cog_unload(self):
+        try:
+            self._updates_task.cancel()
+        except Exception:
+            pass
         self.scheduler_loop.cancel()
         self.owner_jobs_loop.cancel()
 
