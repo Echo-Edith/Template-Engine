@@ -5522,7 +5522,9 @@ def refresh_cosmetic_prices(force: bool = False):
     _SHOP_PRICES_AT[0] = now
     if db_settings is not None:
         try:
-            shop_items.set_overrides((db_settings.find_one({"_id": "shop_prices"}) or {}).get("prices") or {})
+            doc = db_settings.find_one({"_id": "shop_prices"}) or {}
+            shop_items.set_overrides(doc.get("prices") or {})
+            shop_items.set_sales(doc.get("sales") or [])
         except Exception as e:
             print(f"[Shop Prices Error] {e}")
 

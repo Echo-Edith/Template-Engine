@@ -740,6 +740,7 @@ def load_cosmetic_prices(force: bool = False):
         try:
             doc = db_settings.find_one({"_id": "shop_prices"}) or {}
             shop_items.set_overrides(doc.get("prices") or {})
+            shop_items.set_sales(doc.get("sales") or [])
         except Exception as e:
             print(f"[Shop Prices Error] {e}")
 
@@ -853,14 +854,17 @@ def api_points():
             for row in db_users.find({"points": {"$gt": 0}}).sort("points", -1).limit(10):
                 rid = str(row.get("discord_id"))
                 board.append({"name": _discord_name(rid), "points": int(row.get("points", 0)), "you": rid == uid, "color": _name_color_of(rid)})
+        load_cosmetic_prices()
         if db_shop is not None:
             for item in db_shop.find({}, {"_id": 0}):
                 price = int(item.get("price", 0))
                 discount = int(item.get("premium_discount") or 0)
-                your_price = max(1, round(price * (100 - discount) / 100)) if (premium and discount > 0) else price
+                sale_pct = shop_items.sale_percent("custom:item")
+                sale_price = shop_items.discounted(price, sale_pct)
+                your_price = max(1, round(sale_price * (100 - discount) / 100)) if (premium and discount > 0) else sale_price
                 stock = item.get("stock")
                 shop.append({
-                    "name": item.get("name", "Item"), "price": price, "your_price": your_price, "discount": discount,
+                    "name": item.get("name", "Item"), "price": price, "sale_price": sale_price, "sale_percent": sale_pct, "your_price": your_price, "discount": discount,
                     "stock": "Unlimited" if stock is None else ("Sold out" if stock <= 0 else f"{stock} left"),
                     "reward": ("Lifetime TE Premium" if item.get("permanent") else f"{int(item.get('premium_days', 0))} days TE Premium") if item.get("reward") == "premium"
                               else ("Discord role" if item.get("reward") == "role" else "Delivered by staff"),
@@ -2769,7 +2773,7 @@ def api_owner_shop():
             discord_items.sort(key=lambda i: (i["price"], i["name"].lower()))
         except Exception as e:
             print(f"[Owner Shop Error] {e}")
-    cosmetics = [{"id": it["id"], "kind": it["kind"], "name": it["name"], "price": it["price"], "default": shop_items.base_price(it["id"]),
+    cosmetics = [{"id": it["id"], "kind": it["kind"], "name": it["name"], "price": it["list_price"], "default": shop_items.base_price(it["id"]),
                   "changed": it["id"] in shop_items.OVERRIDES} for it in shop_items.catalog()]
     return jsonify({"discord": discord_items, "cosmetics": cosmetics})
 
@@ -2810,6 +2814,142 @@ def api_owner_shop_price():
         shop_items.set_overrides(prices)
         return jsonify({"success": True})
     return jsonify({"success": False, "error": "Bad request."}), 400
+
+
+# ----- Sales: set in the Owner Panel, shown to everyone on the Sale tab -----
+_SALES_CACHE = {"at": 0.0, "data": None}
+
+
+def _sale_item_rows(sale: dict, custom_items: list) -> list:
+    """The items a sale touches, with the normal price and the price this sale gives."""
+    rows = []
+    for it in shop_items.catalog():
+        if shop_items._targets_item(sale, it["id"]):
+            rows.append({"name": it["name"], "kind": it["kind"], "list_price": it["list_price"],
+                         "sale_price": shop_items.discounted(it["list_price"], sale["percent"])})
+    if any(t in ("all", "custom") for t in sale["targets"]):
+        for ci in custom_items:
+            rows.append({"name": ci["name"], "kind": "shop", "list_price": ci["price"],
+                         "sale_price": shop_items.discounted(ci["price"], sale["percent"])})
+    return rows
+
+
+def _targets_text(targets: list) -> str:
+    names = []
+    for t in targets:
+        if t == "all":
+            return "Everything in the points shop"
+        if t == "skins":
+            names.append("All website themes")
+        elif t == "colors":
+            names.append("All name colors")
+        elif t == "custom":
+            names.append("Items from the Discord shop")
+        else:
+            kind, _, key = t.partition(":")
+            if kind == "skin" and key in shop_items.SKINS:
+                names.append(shop_items.SKINS[key][0] + " theme")
+            elif kind == "color" and key in shop_items.NAME_COLORS:
+                names.append(shop_items.NAME_COLORS[key][0] + " name color")
+    return ", ".join(names)
+
+
+@app.route("/api/sales")
+def api_sales():
+    now = datetime.now().timestamp()
+    if _SALES_CACHE["data"] is not None and now - _SALES_CACHE["at"] < 20:
+        resp = jsonify(_SALES_CACHE["data"])
+        resp.headers["Cache-Control"] = "public, max-age=20"
+        return resp
+    load_cosmetic_prices(force=True)
+    custom_items = []
+    if db_shop is not None and any(t in ("all", "custom") for sl in shop_items.SALES for t in sl["targets"]):
+        try:
+            custom_items = [{"name": str(i.get("name", "Item"))[:60], "price": int(i.get("price", 0))}
+                            for i in db_shop.find({}, {"_id": 0, "name": 1, "price": 1}).limit(60)]
+        except Exception as e:
+            print(f"[Sales Error] {e}")
+    out = []
+    for sale in shop_items.SALES:
+        state = shop_items.sale_state(sale, now)
+        if state == "ended":
+            continue
+        rows = _sale_item_rows(sale, custom_items)
+        out.append({"id": sale["id"], "title": sale["title"], "percent": sale["percent"], "state": state, "starts": sale["starts"],
+                    "ends": sale["ends"], "note": sale["note"], "applies_to": _targets_text(sale["targets"]), "items": rows[:60],
+                    "more": max(0, len(rows) - 60)})
+    out.sort(key=lambda x: (x["state"] != "active", x["ends"] or 9e12, -x["percent"]))
+    data = {"success": True, "now": now, "sales": out,
+            "note": "A sale is taken off the normal price. If two sales cover the same item, you get the bigger one. Premium discounts come after a sale."}
+    _SALES_CACHE.update({"at": now, "data": data})
+    resp = jsonify(data)
+    resp.headers["Cache-Control"] = "public, max-age=20"
+    return resp
+
+
+def _owner_sales_payload():
+    now = datetime.now().timestamp()
+    rows = [dict(sl, state=shop_items.sale_state(sl, now)) for sl in shop_items.SALES]
+    groups = [{"id": "all", "name": "Everything"}, {"id": "skins", "name": "All website themes"},
+              {"id": "colors", "name": "All name colors"}, {"id": "custom", "name": "Items from the Discord shop"}]
+    singles = [{"id": it["id"], "name": it["name"] + (" theme" if it["kind"] == "skin" else " name color"), "list_price": it["list_price"]}
+               for it in shop_items.catalog()]
+    return {"sales": rows, "groups": groups, "items": singles, "max": shop_items.MAX_SALES}
+
+
+@app.route("/api/owner/sales")
+@owner_only
+def api_owner_sales():
+    load_cosmetic_prices(force=True)
+    return jsonify(_owner_sales_payload())
+
+
+@app.route("/api/owner/sales/save", methods=["POST"])
+@owner_only
+def api_owner_sales_save():
+    data = request.get_json(silent=True) or {}
+    action = str(data.get("action", ""))
+    if db_settings is None:
+        return jsonify({"success": False, "error": "The database is not connected."}), 503
+    load_cosmetic_prices(force=True)
+    sales = [dict(x) for x in shop_items.SALES]
+    now = int(datetime.now().timestamp())
+    if action == "delete":
+        sid = str(data.get("id", ""))
+        left = [x for x in sales if x["id"] != sid]
+        if len(left) == len(sales):
+            return jsonify({"success": False, "error": "This sale does not exist anymore."}), 404
+        sales = left
+    elif action in ("add", "edit"):
+        cand = shop_items.clean_sale({
+            "id": str(data.get("id") or "") if action == "edit" else uuid.uuid4().hex[:10],
+            "title": data.get("title"), "percent": data.get("percent"), "targets": data.get("targets"),
+            "starts": data.get("starts") or 0, "ends": data.get("ends") or 0, "note": data.get("note"),
+            "created": now}, None)
+        if cand is None:
+            return jsonify({"success": False, "error": "Check the form: a title, a discount from 1 to 90, at least one item, and an end time after the start."}), 400
+        if cand["ends"] and cand["ends"] <= now:
+            return jsonify({"success": False, "error": "The end time has already passed."}), 400
+        if action == "edit":
+            idx = next((i for i, x in enumerate(sales) if x["id"] == cand["id"]), -1)
+            if idx < 0:
+                return jsonify({"success": False, "error": "This sale does not exist anymore."}), 404
+            cand["created"] = sales[idx].get("created") or now
+            sales[idx] = cand
+        else:
+            # sales that ended more than 30 days ago are dropped to keep room
+            sales = [x for x in sales if not (x["ends"] and now - x["ends"] > 30 * 86400)]
+            if len(sales) >= shop_items.MAX_SALES:
+                return jsonify({"success": False, "error": f"You can keep up to {shop_items.MAX_SALES} sales. Delete an old one first."}), 400
+            sales.append(cand)
+    else:
+        return jsonify({"success": False, "error": "Bad request."}), 400
+    db_settings.update_one({"_id": "shop_prices"}, {"$set": {"sales": sales}}, upsert=True)
+    shop_items.set_sales(sales)
+    _SALES_CACHE["data"] = None
+    out = _owner_sales_payload()
+    out["success"] = True
+    return jsonify(out)
 
 
 @app.route("/api/live")

@@ -1268,9 +1268,21 @@ def shop_stock_text(item: dict) -> str:
     return "unlimited" if item.get("stock") is None else ("SOLD OUT" if item["stock"] <= 0 else f"{item['stock']} left")
 
 
+def shop_sale_percent() -> int:
+    """Percent off right now for the items of /shop (an owner sale, 0 when there is none)."""
+    import shop_items
+    return shop_items.sale_percent("custom:item")
+
+
+def shop_sale_price(item: dict) -> int:
+    """The item's price with the running sale applied, before the Premium discount."""
+    import shop_items
+    return shop_items.discounted(int(item["price"]), shop_sale_percent())
+
+
 def shop_price_for(item: dict, user_id) -> int:
-    """The price this user pays. TE Premium members get the item's premium discount (percent)."""
-    price = int(item["price"])
+    """The price this user pays. The sale comes first, then TE Premium members get the item's premium discount (percent)."""
+    price = shop_sale_price(item)
     discount = int(item.get("premium_discount") or 0)
     if discount > 0 and user_id is not None and user_has_premium(str(user_id)):
         price = max(1, round(price * (100 - discount) / 100))
@@ -1279,13 +1291,23 @@ def shop_price_for(item: dict, user_id) -> int:
 
 def shop_price_text(item: dict, user_id) -> str:
     base = int(item["price"])
+    sale_pct = shop_sale_percent()
+    now_price = shop_sale_price(item)
     discount = int(item.get("premium_discount") or 0)
-    if discount <= 0:
+    premium_price = max(1, round(now_price * (100 - discount) / 100)) if discount > 0 else now_price
+    is_premium = user_id is not None and user_has_premium(str(user_id))
+    if sale_pct <= 0 and discount <= 0:
         return f"`{base:,} pts`"
-    premium_price = max(1, round(base * (100 - discount) / 100))
-    if user_id is not None and user_has_premium(str(user_id)):
-        return f"`{premium_price:,} pts` (~~{base:,}~~, Premium {discount}% off)"
-    return f"`{base:,} pts` (Premium: `{premium_price:,} pts`)"
+    if sale_pct <= 0:
+        if is_premium:
+            return f"`{premium_price:,} pts` (~~{base:,}~~, Premium {discount}% off)"
+        return f"`{base:,} pts` (Premium: `{premium_price:,} pts`)"
+    if discount > 0 and is_premium:
+        return f"`{premium_price:,} pts` (~~{base:,}~~, Sale {sale_pct}% off + Premium {discount}% off)"
+    text = f"`{now_price:,} pts` (~~{base:,}~~, Sale {sale_pct}% off)"
+    if discount > 0:
+        text += f" (Premium: `{premium_price:,} pts`)"
+    return text
 
 
 def shop_line(item: dict, user_id=None) -> str:
@@ -1449,7 +1471,8 @@ class ShopConfirmView(discord.ui.View):
         if item is None:
             return embed_err("Item Not Found", "That item is no longer for sale.")
         price = shop_price_for(item, uid)
-        discount_used = int(item.get("premium_discount") or 0) if price != int(item["price"]) else 0
+        discount_used = int(item.get("premium_discount") or 0) if price != shop_sale_price(item) else 0
+        sale_used = shop_sale_percent()
         balance = get_user_points(uid)
         if balance < price:
             return embed_err("Not Enough Points", f"You need `{price:,} pts` but you have `{balance:,} pts`.")
@@ -1488,7 +1511,7 @@ class ShopConfirmView(discord.ui.View):
             count_shop_sale(self.key)
 
         embed = embed_ok("Purchase Complete!", f"You bought **{item['name']}**.")
-        embed.add_field(name="Paid", value=f"`{price:,} pts`" + (f" (Premium {discount_used}% off)" if discount_used else ""), inline=True)
+        embed.add_field(name="Paid", value=f"`{price:,} pts`" + (f" (Sale {sale_used}% off)" if sale_used else "") + (f" (Premium {discount_used}% off)" if discount_used else ""), inline=True)
         embed.add_field(name="New Balance", value=f"`{new_balance:,} pts`", inline=True)
         if item["reward"] == "premium" and item.get("permanent"):
             embed.add_field(name="TE Premium", value="`Lifetime`", inline=False)
@@ -1512,7 +1535,7 @@ class ShopConfirmView(discord.ui.View):
                 items = [
                     ("Buyer", f"{interaction.user.mention}\n`{interaction.user.id}`"),
                     ("Item", f"`{item['name']}`"),
-                    ("Price", f"`{price:,} pts`" + (f" (Premium {discount_used}% off, normal `{int(item['price']):,} pts`)" if discount_used else "")),
+                    ("Price", f"`{price:,} pts`" + (f" (Sale {sale_used}% off)" if sale_used else "") + (f" (Premium {discount_used}% off)" if discount_used else "") + (f", normal `{int(item['price']):,} pts`" if (sale_used or discount_used) else "")),
                     ("New Balance", f"`{new_balance:,} pts`"),
                     ("Reward", shop_reward_text(item)),
                 ]

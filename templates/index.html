@@ -1184,6 +1184,43 @@ body.tos-locked { overflow: hidden; }
 <button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> Back</button>
 </div>
 
+<!-- PAGE: SALES -->
+<div id="page-sale" class="page">
+<style>
+.sale-list { display:flex; flex-direction:column; gap:14px; }
+.sale-card { border:1px solid var(--card-border); border-radius:18px; padding:16px; background:var(--card-bg); text-align:left; }
+.sale-card.live { border-color: var(--accent-purple); box-shadow: 0 0 0 1px var(--accent-soft), 0 10px 30px -14px var(--accent-purple-glow); }
+.sale-top { display:flex; gap:14px; align-items:center; }
+.sale-pct { flex:0 0 auto; min-width:76px; padding:10px 8px; border-radius:14px; text-align:center; font-weight:800; font-size:1.5rem; line-height:1; background: var(--accent-soft); color: var(--text-title); }
+.sale-pct small { display:block; margin-top:4px; font-size:0.68rem; font-weight:600; color: var(--text-sub); }
+.sale-card.soon .sale-pct { background: rgba(255,255,255,0.06); }
+.sale-head { min-width:0; flex:1; }
+.sale-head h2 { margin:0 0 4px; font-size:1.05rem; overflow-wrap:anywhere; }
+.sale-meta { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; font-size:0.78rem; color: var(--text-sub); }
+.sale-pill { padding:2px 9px; border-radius:99px; font-size:0.72rem; font-weight:700; background: var(--accent-soft); color: var(--text-title); }
+.sale-pill.soon { background: rgba(255,255,255,0.08); }
+.sale-note { margin:12px 0 0; font-size:0.85rem; color: var(--text-sub); white-space:pre-wrap; overflow-wrap:anywhere; }
+.sale-for { margin-top:10px; font-size:0.8rem; color: var(--text-sub); }
+.sale-for b { color: var(--text-title); font-weight:600; }
+.sale-card details { margin-top:12px; }
+.sale-card summary { cursor:pointer; font-size:0.82rem; font-weight:600; color: var(--text-title); padding:6px 0; }
+.sale-row { display:flex; justify-content:space-between; gap:10px; padding:7px 0; border-top:1px solid var(--line-soft, rgba(255,255,255,0.08)); font-size:0.82rem; }
+.sale-row span:first-child { overflow-wrap:anywhere; }
+.sale-row span:last-child { flex:0 0 auto; white-space:nowrap; }
+.sale-was { color: var(--text-muted); margin-right:4px; }
+.sale-tag { display:inline-block; margin-left:4px; padding:1px 6px; border-radius:99px; font-size:0.68rem; font-weight:700; background: var(--accent-soft); color: var(--text-title); }
+.sale-empty { padding:26px 8px; text-align:center; color: var(--text-sub); font-size:0.9rem; }
+.sale-foot { margin-top:14px; font-size:0.74rem; color: var(--text-muted); text-align:center; }
+</style>
+<div class="brand-header">
+<h1>Sales</h1>
+<p>Cheaper prices in the points shop. Buy with your points in <b>My Points</b> or with <code>/shop</code>.</p>
+</div>
+<div id="sale-list" class="sale-list"><div class="sale-empty">Loading...</div></div>
+<p class="sale-foot" id="sale-foot"></p>
+<button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> Back</button>
+</div>
+
 <!-- PAGE: TICKET DASHBOARD -->
 <div id="page-tickets" class="page">
 <style>
@@ -1366,6 +1403,10 @@ body.tos-locked { overflow: hidden; }
 .own-stat { display:grid; grid-template-columns: repeat(auto-fit, minmax(110px,1fr)); gap:8px; }
 .own-stat div { border:1px solid var(--glass-inner-border); padding:8px; text-align:center; background: var(--glass-inner-bg); }
 .own-stat b { display:block; font-size:1.2rem; }
+.own-list-item > span:first-child { min-width:0; overflow-wrap:anywhere; }
+.sl-checks { display:flex; flex-wrap:wrap; gap:6px 14px; }
+.sl-checks label { display:flex; gap:6px; align-items:center; font-size:0.82rem; cursor:pointer; }
+.sl-checks input { width:auto; margin:0; }
 .own-list-item { display:flex; justify-content:space-between; gap:8px; align-items:center; padding:8px 0; border-bottom:1px dashed var(--glass-inner-border); font-size:0.82rem; flex-wrap:wrap; }
 .own-list-item .btn-glass { padding:4px 8px; font-size:0.72rem; }
 .own-note { font-size:0.75rem; color: var(--text-sub); margin-top:6px; }
@@ -1502,6 +1543,21 @@ body.tos-locked { overflow: hidden; }
 </div>
 
 <div class="own-sec" id="own-shop">
+<div class="editor-card"><div class="label-heading">Sales</div>
+<p class="own-note">A sale takes a percent off the normal price for a while. It works at once on the website and in Discord. If two sales cover the same item, the bigger one wins. TE Premium discounts come after a sale.</p>
+<div id="sl-list"></div>
+<div class="label-heading" id="sl-form-title" style="margin-top:14px;">New sale</div>
+<input class="form-control" id="sl-title" maxlength="60" autocomplete="off" placeholder="Title, for example Winter sale">
+<div class="own-row" style="margin-top:8px;"><input class="form-control" id="sl-percent" type="number" min="1" max="90" inputmode="numeric" placeholder="Percent off (1 to 90)"></div>
+<div class="own-row" style="margin-top:8px;"><label class="own-note grow" style="margin:0;">Starts<input class="form-control" id="sl-start" type="datetime-local"></label>
+<label class="own-note grow" style="margin:0;">Ends<input class="form-control" id="sl-end" type="datetime-local"></label></div>
+<p class="own-note">Leave Starts empty to start now. Leave Ends empty to keep the sale until you delete it. Times use your own time zone.</p>
+<textarea class="form-control" id="sl-note" maxlength="300" rows="2" placeholder="Optional note shown on the Sale page"></textarea>
+<div class="label-heading" style="margin-top:12px;">What is on sale</div>
+<div id="sl-groups" class="sl-checks"></div>
+<details style="margin-top:8px;"><summary class="own-note" style="cursor:pointer;">Pick single items</summary><div id="sl-items" class="sl-checks"></div></details>
+<div class="own-row" style="margin-top:12px;"><button class="btn-glass" id="sl-save" onclick="slSave()">Create sale</button><button class="btn-glass btn-secondary-link" id="sl-cancel" style="display:none;" onclick="slReset()">Cancel editing</button></div>
+</div>
 <div class="editor-card"><div class="label-heading">Discord shop items</div>
 <p class="own-note">Items from <code>/shop</code>. A new price works at once in Discord and on the website.</p><div id="shop-discord"></div></div>
 <div class="editor-card"><div class="label-heading">Website themes</div><div id="shop-skins"></div></div>
@@ -2020,7 +2076,7 @@ async function openPoints() {
             ? d.leaderboard.map((r, i) => `<div class="lb-row ${r.you ? 'you' : ''}"><span>${i + 1}. <span class="${r.color ? 'nc-' + escapeHtml(r.color) : ''}">${escapeHtml(r.name)}</span></span><span>${r.points.toLocaleString()} pts</span></div>`).join('')
             : '<p style="color:var(--text-sub);">No one has points yet.</p>';
         document.getElementById('points-shop').innerHTML = d.shop.length
-            ? d.shop.map(i => `<div class="lb-row"><span>${escapeHtml(i.name)}<br><small style="color:var(--text-sub);">${escapeHtml(i.reward)} \u2022 ${escapeHtml(i.stock)}</small></span><span>${i.discount > 0 && i.your_price !== i.price ? `<s>${i.price.toLocaleString()}</s> ${i.your_price.toLocaleString()}` : i.price.toLocaleString()} pts</span></div>`).join('')
+            ? d.shop.map(i => `<div class="lb-row"><span>${escapeHtml(i.name)}<br><small style="color:var(--text-sub);">${escapeHtml(i.reward)} \u2022 ${escapeHtml(i.stock)}</small></span><span>${i.your_price !== i.price ? `<s class="sale-was">${i.price.toLocaleString()}</s>${i.your_price.toLocaleString()}` : i.price.toLocaleString()} pts${i.sale_percent > 0 ? `<span class="sale-tag">-${i.sale_percent}%</span>` : ''}</span></div>`).join('')
             : '<p style="color:var(--text-sub);">The shop is empty right now.</p>';
     } catch (e) {
         alert('Could not reach the server. Please try again.');
@@ -2065,7 +2121,7 @@ function cosRender() {
         const top = it.kind === 'skin'
             ? `<div class="cos-sw">${it.swatch.map(c => `<span style="background:${c}"></span>`).join('')}</div><div class="cos-name">${escapeHtml(it.name)}</div>`
             : `<div class="cos-name"><span class="nc-${escapeHtml(it.key)}">${escapeHtml(d.name)}</span></div>`;
-        const status = it.equipped ? 'Equipped' : (it.owned ? 'Owned' : it.price.toLocaleString() + ' pts');
+        const status = it.equipped ? 'Equipped' : (it.owned ? 'Owned' : (it.sale_percent > 0 ? '<s class="sale-was">' + it.list_price.toLocaleString() + '</s>' + it.price.toLocaleString() + ' pts<span class="sale-tag">-' + it.sale_percent + '%</span>' : it.price.toLocaleString() + ' pts'));
         return `<div class="cos-card ${it.equipped ? 'eq' : ''}">${top}<div class="cos-price">${escapeHtml(it.name)} - ${status}</div><div class="cos-btns">${cosButtons(it, d)}</div></div>`;
     };
     document.getElementById('cos-skins').innerHTML = d.items.filter(i => i.kind === 'skin').map(card).join('');
@@ -2807,7 +2863,67 @@ async function tdSaveWr() {
 }
 
 const SHELL_OPEN = {'page-landing': () => navigateTo('page-landing'), 'page-templates': () => openTemplates(), 'page-history': () => openHistory(),
-    'page-points': () => openPoints(), 'page-inbox': () => openInbox(), 'page-tickets': () => openTickets(), 'page-owner': () => openOwner()};
+    'page-points': () => openPoints(), 'page-sale': () => openSale(), 'page-inbox': () => openInbox(), 'page-tickets': () => openTickets(), 'page-owner': () => openOwner()};
+
+// ---------- Sales page ----------
+const SALE = {data: null, skew: 0, timer: null};
+function saleLeft(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60;
+    if (d > 0) return d + 'd ' + h + 'h ' + m + 'm';
+    if (h > 0) return h + 'h ' + m + 'm ' + x + 's';
+    return m + 'm ' + x + 's';
+}
+function saleWhen(ts) { return new Date(ts * 1000).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}); }
+function saleNow() { return (Date.now() + SALE.skew) / 1000; }
+function saleTimeText(sl) {
+    if (sl.state === 'upcoming') return 'Starts in ' + saleLeft(sl.starts - saleNow());
+    return sl.ends ? 'Ends in ' + saleLeft(sl.ends - saleNow()) : 'No end date yet';
+}
+function saleRender() {
+    const box = document.getElementById('sale-list'); const d = SALE.data;
+    if (!d) return;
+    if (!d.sales.length) {
+        box.innerHTML = '<div class="editor-card sale-empty">No sales right now.<br>When a sale starts, it shows up here with the new prices.</div>';
+    } else {
+        box.innerHTML = d.sales.map(sl => {
+            const soon = sl.state === 'upcoming';
+            const rows = sl.items.map(i => '<div class="sale-row"><span>' + escapeHtml(i.name) + '</span><span><s class="sale-was">' + Number(i.list_price).toLocaleString() + '</s>' + Number(i.sale_price).toLocaleString() + ' pts</span></div>').join('');
+            return '<div class="sale-card ' + (soon ? 'soon' : 'live') + '"><div class="sale-top"><div class="sale-pct">' + Number(sl.percent) + '%<small>off</small></div>' +
+                '<div class="sale-head"><h2>' + escapeHtml(sl.title) + '</h2><div class="sale-meta"><span class="sale-pill ' + (soon ? 'soon' : '') + '">' + (soon ? 'Coming soon' : 'Live now') + '</span>' +
+                '<span data-sale-t="' + escapeHtml(sl.id) + '">' + escapeHtml(saleTimeText(sl)) + '</span></div></div></div>' +
+                (sl.note ? '<p class="sale-note">' + escapeHtml(sl.note) + '</p>' : '') +
+                '<div class="sale-for"><b>Applies to:</b> ' + escapeHtml(sl.applies_to) + '</div>' +
+                (sl.ends ? '<div class="sale-for"><b>' + (soon ? 'Runs until:' : 'Ends:') + '</b> ' + escapeHtml(saleWhen(sl.ends)) + '</div>' : '') +
+                (soon ? '<div class="sale-for"><b>Starts:</b> ' + escapeHtml(saleWhen(sl.starts)) + '</div>' : '') +
+                (rows ? '<details><summary>See the ' + sl.items.length + (sl.more ? '+' : '') + ' item' + (sl.items.length === 1 ? '' : 's') + ' and prices</summary>' + rows + (sl.more ? '<div class="sale-row"><span>and ' + sl.more + ' more</span><span></span></div>' : '') + '</details>' : '') + '</div>';
+        }).join('');
+    }
+    document.getElementById('sale-foot').textContent = d.note || '';
+}
+function saleTick() {
+    if (document.body.dataset.page !== 'page-sale' || !SALE.data) { clearInterval(SALE.timer); SALE.timer = null; return; }
+    let changed = false;
+    SALE.data.sales.forEach(sl => {
+        const el = document.querySelector('[data-sale-t="' + sl.id + '"]');
+        if (sl.state === 'upcoming' && sl.starts <= saleNow()) changed = true;
+        else if (sl.ends && sl.ends <= saleNow()) changed = true;
+        else if (el) el.textContent = saleTimeText(sl);
+    });
+    if (changed) saleLoad();
+}
+async function saleLoad() {
+    try {
+        const r = await fetch('/api/sales', {cache: 'no-store'}); const j = await r.json();
+        if (!r.ok || !j.success) throw new Error('x');
+        SALE.data = j; SALE.skew = j.now * 1000 - Date.now();
+        saleRender();
+        if (!SALE.timer) SALE.timer = setInterval(saleTick, 1000);
+    } catch (e) {
+        document.getElementById('sale-list').innerHTML = '<div class="editor-card sale-empty">Could not load the sales. Please try again in a minute.</div>';
+    }
+}
+function openSale() { navigateTo('page-sale'); saleLoad(); }
 function shellGo(pageId) { if (SHELL_OPEN[pageId]) SHELL_OPEN[pageId](); }
 
 
@@ -3679,7 +3795,83 @@ async function ownJob(type, params, after) {
     ownMsg('The bot did not answer in 45 seconds. Is the bot online?', false);
 }
 
+
+// ---------- Owner Panel: Sales editor ----------
+const SL = {data: null, editing: null};
+function slLocal(ts) {
+    if (!ts) return '';
+    const d = new Date(ts * 1000), z = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + 'T' + z(d.getHours()) + ':' + z(d.getMinutes());
+}
+function slSecs(id) { const v = document.getElementById(id).value; if (!v) return 0; const t = new Date(v).getTime(); return isFinite(t) ? Math.floor(t / 1000) : 0; }
+function slTargetName(t) {
+    const d = SL.data; if (!d) return t;
+    const g = d.groups.find(x => x.id === t); if (g) return g.name;
+    const i = d.items.find(x => x.id === t); return i ? i.name : t;
+}
+function slRender() {
+    const d = SL.data; if (!d) return;
+    const box = document.getElementById('sl-list');
+    const pill = {active: 'Live now', upcoming: 'Coming soon', ended: 'Ended'};
+    box.innerHTML = d.sales.length ? d.sales.map(sl => '<div class="own-list-item"><span><b>' + escapeHtml(sl.title) + '</b> &bull; ' + Number(sl.percent) + '% off &bull; ' + pill[sl.state] +
+        '<br><small>' + escapeHtml(sl.targets.map(slTargetName).join(', ')) + '<br>' + (sl.starts ? 'From ' + escapeHtml(saleWhen(sl.starts)) : 'Started when created') + (sl.ends ? ' until ' + escapeHtml(saleWhen(sl.ends)) : ', no end date') + '</small></span>' +
+        '<span style="display:flex;gap:6px;flex:0 0 auto;white-space:nowrap;"><button class="btn-glass own-small" data-sl-edit="' + escapeHtml(sl.id) + '">Edit</button><button class="btn-glass btn-secondary-link own-small" data-sl-del="' + escapeHtml(sl.id) + '">Delete</button></span></div>').join('')
+        : '<p class="own-note">No sales yet. Make one below.</p>';
+    box.querySelectorAll('[data-sl-edit]').forEach(b => b.onclick = () => slEdit(b.dataset.slEdit));
+    box.querySelectorAll('[data-sl-del]').forEach(b => b.onclick = () => slDelete(b.dataset.slDel));
+    const mk = (id, name) => '<label><input type="checkbox" value="' + escapeHtml(id) + '"> ' + escapeHtml(name) + '</label>';
+    document.getElementById('sl-groups').innerHTML = d.groups.map(g => mk(g.id, g.name)).join('');
+    document.getElementById('sl-items').innerHTML = d.items.map(i => mk(i.id, i.name)).join('');
+    slTick(SL.editing ? (d.sales.find(x => x.id === SL.editing) || {}).targets : []);
+}
+function slTick(list) {
+    const set = new Set(list || []);
+    document.querySelectorAll('#own-shop .sl-checks input').forEach(c => { c.checked = set.has(c.value); });
+}
+function slReset() {
+    SL.editing = null;
+    ['sl-title', 'sl-percent', 'sl-start', 'sl-end', 'sl-note'].forEach(id => document.getElementById(id).value = '');
+    slTick([]);
+    document.getElementById('sl-form-title').textContent = 'New sale';
+    document.getElementById('sl-save').textContent = 'Create sale';
+    document.getElementById('sl-cancel').style.display = 'none';
+}
+function slEdit(id) {
+    const sl = SL.data.sales.find(x => x.id === id); if (!sl) return;
+    SL.editing = id;
+    document.getElementById('sl-title').value = sl.title; document.getElementById('sl-percent').value = sl.percent;
+    document.getElementById('sl-start').value = slLocal(sl.starts); document.getElementById('sl-end').value = slLocal(sl.ends);
+    document.getElementById('sl-note').value = sl.note || '';
+    slTick(sl.targets);
+    document.getElementById('sl-form-title').textContent = 'Edit sale';
+    document.getElementById('sl-save').textContent = 'Save changes';
+    document.getElementById('sl-cancel').style.display = '';
+    document.getElementById('sl-title').scrollIntoView({behavior: 'smooth', block: 'center'});
+}
+async function slSave() {
+    const btn = document.getElementById('sl-save'); if (btn.disabled) return;
+    const targets = [...document.querySelectorAll('#own-shop .sl-checks input:checked')].map(c => c.value);
+    if (!targets.length) { ownMsg('Pick what is on sale.', false); return; }
+    btn.disabled = true; btn.classList.add('is-loading');
+    try {
+        const r = await ownApi('/api/owner/sales/save', {action: SL.editing ? 'edit' : 'add', id: SL.editing, title: document.getElementById('sl-title').value.trim(),
+            percent: parseInt(document.getElementById('sl-percent').value, 10) || 0, targets, starts: slSecs('sl-start'), ends: slSecs('sl-end'), note: document.getElementById('sl-note').value.trim()});
+        if (r.success) { SL.data = r; ownMsg(SL.editing ? 'Sale saved.' : 'Sale created.', true); slReset(); slRender(); }
+        else ownMsg(r.error || 'Failed.', false);
+    } finally { btn.disabled = false; btn.classList.remove('is-loading'); }
+}
+async function slDelete(id) {
+    if (!confirm('Delete this sale? Prices go back to normal at once.')) return;
+    const r = await ownApi('/api/owner/sales/save', {action: 'delete', id});
+    if (r.success) { SL.data = r; if (SL.editing === id) slReset(); slRender(); ownMsg('Sale deleted.', true); } else ownMsg(r.error || 'Failed.', false);
+}
+async function slLoad() {
+    const j = await ownApi('/api/owner/sales');
+    if (j.error) { ownMsg(j.error, false); return; }
+    SL.data = j; slRender();
+}
 async function shopLoad() {
+    slLoad();
     const j = await ownApi('/api/owner/shop');
     if (j.error) { ownMsg(j.error, false); return; }
     const row = (src, key, name, price, extra, canReset) => '<div class="own-list-item"><span><b>' + escapeHtml(name) + '</b><br><small>' + extra + '</small></span>' +

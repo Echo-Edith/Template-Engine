@@ -282,3 +282,14 @@ html[data-design="charcoal"] body.has-shell .site-foot { padding-left: 280px; pa
 html[data-design="charcoal"] #bot-notice-close-btn:disabled { background: rgba(255, 255, 255, 0.07) !important; background-image: none !important; color: var(--text-muted) !important;
   border-color: var(--line) !important; box-shadow: none !important; text-shadow: none !important; filter: grayscale(1); opacity: 0.7; cursor: not-allowed; }
 html[data-design="charcoal"] #bot-notice-close-btn { transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease; }
+
+/* Small phones: seven or eight tabs share the bottom bar, so the labels get a little smaller to stay whole */
+@media (max-width: 400px) {
+  html[data-design="charcoal"] #shell-nav button { font-size: 0.58rem; padding: 6px 1px; gap: 3px; letter-spacing: -0.01em; }
+  html[data-design="charcoal"] #shell-nav button i { font-size: 0.85rem; }
+}
+@media (max-width: 340px) {
+  html[data-design="charcoal"] #shell-nav { padding-left: calc(2px + env(safe-area-inset-left)); padding-right: calc(2px + env(safe-area-inset-right)); }
+  html[data-design="charcoal"] .shell-links { gap: 0; }
+  html[data-design="charcoal"] #shell-nav button { font-size: 0.5rem; letter-spacing: -0.02em; padding-left: 0; padding-right: 0; }
+}

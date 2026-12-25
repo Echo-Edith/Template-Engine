@@ -1,6 +1,7 @@
 """Cosmetic items of the points shop (website themes and name colors).
 This file is used by the bot (to check prices) and by the website (to show the items), so both always agree."""
 import colorsys
+import time
 
 # id: (name, price, background hue, accent hue, accent saturation percent)
 SKINS = {
@@ -60,12 +61,113 @@ def _rgba(h, s, l, a):
     return f"rgba({round(r * 255)}, {round(g * 255)}, {round(b * 255)}, {a})"
 
 
-def price_of(item_id: str):
-    """Price of an item id like 'skin:sakura' or 'color:gold'. None when the item does not exist."""
+# ----- Sales (set in the Owner Panel, stored with the prices) -----
+# Each sale: {id, title, percent 1-90, targets [...], starts (unix seconds, 0 = already started),
+#             ends (unix seconds, 0 = until the owner removes it), note, created}
+# Targets: "all", "skins", "colors", "custom" (items of /shop), "skin:<key>", "color:<key>".
+SALES = []
+MAX_SALES = 20
+SALE_GROUPS = ("all", "skins", "colors", "custom")
+
+
+def valid_target(t) -> bool:
+    t = str(t)
+    if t in SALE_GROUPS:
+        return True
+    kind, _, key = t.partition(":")
+    return (kind == "skin" and key in SKINS) or (kind == "color" and key in NAME_COLORS)
+
+
+def clean_sale(raw, fallback_id=None):
+    """Return a safe sale dict, or None when the entry is not usable."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        percent = int(raw.get("percent"))
+        starts = int(raw.get("starts") or 0)
+        ends = int(raw.get("ends") or 0)
+        created = int(raw.get("created") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= percent <= 90 or starts < 0 or ends < 0 or (ends and starts and ends <= starts):
+        return None
+    targets = []
+    for t in raw.get("targets") or []:
+        t = str(t)
+        if valid_target(t) and t not in targets:
+            targets.append(t)
+    if not targets or len(targets) > 40:
+        return None
+    sid = str(raw.get("id") or fallback_id or "")[:24]
+    title = " ".join(str(raw.get("title") or "").split())[:60]
+    if not sid or not title:
+        return None
+    return {"id": sid, "title": title, "percent": percent, "targets": targets, "starts": starts, "ends": ends,
+            "note": str(raw.get("note") or "").strip()[:300], "created": created}
+
+
+def set_sales(sales):
+    SALES.clear()
+    for i, raw in enumerate(sales or []):
+        item = clean_sale(raw, fallback_id=f"s{i}")
+        if item:
+            SALES.append(item)
+        if len(SALES) >= MAX_SALES:
+            break
+
+
+def sale_state(sale: dict, now=None) -> str:
+    """'active', 'upcoming' or 'ended'."""
+    now = time.time() if now is None else now
+    if sale["ends"] and now >= sale["ends"]:
+        return "ended"
+    if sale["starts"] and now < sale["starts"]:
+        return "upcoming"
+    return "active"
+
+
+def _targets_item(sale: dict, item_id: str) -> bool:
+    kind, _, key = str(item_id).partition(":")
+    group = {"skin": "skins", "color": "colors", "custom": "custom"}.get(kind, "")
+    return any(t == "all" or t == group or t == item_id for t in sale["targets"])
+
+
+def active_sale(item_id: str, now=None):
+    """The running sale with the biggest discount for this item (sales never stack), or None."""
+    best = None
+    for sale in SALES:
+        if sale_state(sale, now) == "active" and _targets_item(sale, item_id):
+            if best is None or sale["percent"] > best["percent"]:
+                best = sale
+    return best
+
+
+def sale_percent(item_id: str, now=None) -> int:
+    sale = active_sale(item_id, now)
+    return sale["percent"] if sale else 0
+
+
+def discounted(price: int, percent: int) -> int:
+    """Price after a percent discount, rounded to the nearest point and never below 1."""
+    if percent <= 0:
+        return int(price)
+    return max(1, int(round(int(price) * (100 - percent) / 100.0)))
+
+
+def list_price_of(item_id: str):
+    """The normal price: the built-in price or the owner's change, without any sale."""
     base = base_price(item_id)
     if base is None:
         return None
     return OVERRIDES.get(str(item_id), base)
+
+
+def price_of(item_id: str):
+    """What the buyer pays right now (sale included) for an id like 'skin:sakura' or 'color:gold'. None when it does not exist."""
+    listed = list_price_of(item_id)
+    if listed is None:
+        return None
+    return discounted(listed, sale_percent(item_id))
 
 
 def name_of(item_id: str) -> str:
@@ -77,9 +179,11 @@ def catalog() -> list:
     items = []
     for key, (name, price, bg, ah, sat) in SKINS.items():
         items.append({"id": f"skin:{key}", "kind": "skin", "key": key, "name": name, "price": price_of(f"skin:{key}"),
+                      "list_price": list_price_of(f"skin:{key}"), "sale_percent": sale_percent(f"skin:{key}"),
                       "swatch": [_hsl(bg, 0.45, 0.07), _hsl(bg, 0.40, 0.14), _hsl(ah, sat / 100.0, 0.62)]})
     for key, (name, price, css) in NAME_COLORS.items():
-        items.append({"id": f"color:{key}", "kind": "color", "key": key, "name": name, "price": price_of(f"color:{key}")})
+        items.append({"id": f"color:{key}", "kind": "color", "key": key, "name": name, "price": price_of(f"color:{key}"),
+                      "list_price": list_price_of(f"color:{key}"), "sale_percent": sale_percent(f"color:{key}")})
     return items
 
 
