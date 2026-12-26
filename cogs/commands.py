@@ -383,137 +383,7 @@ class AnnounceModal(discord.ui.Modal, title="Create Announcement"):
         await interaction.followup.send(embed=embed_ok("Announcement Sent", f"Posted in {self.channel.mention}."), ephemeral=True)
 
 
-# -------------------------------------------------------------
-# PRICE CHANGES (/change price)
-# -------------------------------------------------------------
-PRICE_LABELS = {
-    "dev_product": ("Dev Product", "R$"),
-    "subscription": ("Subscription", "R$"),
-    "points": ("Points (build cost)", "pts"),
-}
-PRICE_SHOWN_IN = {
-    "dev_product": "the deployment DMs",
-    "subscription": "the website (Get TE Premium button and the build notice)",
-    "points": "the deployment DMs and the Use Points button",
-}
-PRICE_MAX = 1_000_000
-
-
-def fmt_price(kind: str, value: Optional[int]) -> str:
-    if value is None:
-        return "`Unknown`"
-    return f"`{int(value):,} {PRICE_LABELS[kind][1]}`"
-
-
-async def resolve_universe_id(session: aiohttp.ClientSession) -> Optional[str]:
-    universe_id = os.getenv("ROBLOX_UNIVERSE_ID", "").strip()
-    if universe_id:
-        return universe_id
-    place_id = os.getenv("ROBLOX_PLACE_ID", "").strip() or GAME_DEFAULT_PLACE_ID
-    status, data = await roblox_get(session, f"https://apis.roblox.com/universes/v1/places/{place_id}/universe")
-    if status == 200 and isinstance(data, dict) and data.get("universeId"):
-        return str(data["universeId"])
-    return None
-
-
-async def fetch_dev_product_price(session: aiohttp.ClientSession, api_key: str, universe_id: str, product_id: str):
-    """Returns (price, error). The API key needs the developer-product:read permission."""
-    status, data = await roblox_get(
-        session,
-        f"https://apis.roblox.com/developer-products/v2/universes/{universe_id}/developer-products/{product_id}/creator",
-        headers={"x-api-key": api_key}
-    )
-    if status == 200 and isinstance(data, dict):
-        price = (data.get("priceInformation") or {}).get("defaultPriceInRobux")
-        if isinstance(price, int):
-            return price, None
-        return None, "Roblox did not return a price for this product"
-    return None, f"HTTP {status}"
-
-
-async def update_dev_product_price(session: aiohttp.ClientSession, api_key: str, universe_id: str, product_id: str, price: int):
-    """Returns (ok, error). The API key needs the developer-product:write permission."""
-    form = aiohttp.FormData()
-    form.add_field("price", str(int(price)))
-    try:
-        async with session.patch(
-            f"https://apis.roblox.com/developer-products/v2/universes/{universe_id}/developer-products/{product_id}",
-            data=form, headers={"x-api-key": api_key}
-        ) as resp:
-            if resp.status in (200, 204):
-                return True, ""
-            body = await resp.text()
-            return False, f"HTTP {resp.status}: {body[:300]}"
-    except Exception as e:
-        return False, str(e)
-
-
-class PriceChangeConfirmView(discord.ui.View):
-    """Shows old and new price. Nothing changes until the owner presses Confirm."""
-
-    def __init__(self, owner_id: int, kind: str, old: Optional[int], new: int, api: Optional[dict] = None):
-        super().__init__(timeout=60)
-        self.owner_id = owner_id
-        self.kind = kind
-        self.old = old
-        self.new = new
-        self.api = api
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.owner_id:
-            await interaction.response.send_message(embed=embed_err("Not Yours", "Only the person who ran the command can use these buttons."), ephemeral=True)
-            return False
-        return True
-
-    @discord.ui.button(label="Confirm", style=discord.ButtonStyle.success)
-    async def confirm_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.defer()
-        for child in self.children:
-            child.disabled = True
-        try:
-            await interaction.edit_original_response(view=self)
-        except Exception:
-            pass
-        embed = await self.apply()
-        await interaction.edit_original_response(embed=embed, view=None)
-        self.stop()
-
-    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
-    async def cancel_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.edit_message(embed=embed_info("Price Change Cancelled", "Nothing was changed."), view=None)
-        self.stop()
-
-    async def apply(self) -> discord.Embed:
-        label = PRICE_LABELS[self.kind][0]
-        saved = True
-
-        if self.kind == "dev_product":
-            async with aiohttp.ClientSession() as session:
-                ok, err = await update_dev_product_price(session, self.api["key"], self.api["universe"], self.api["product"], self.new)
-            if not ok:
-                hint = "\nCheck that the API key has the `developer-product:write` permission for this experience."
-                return embed_err("Roblox Rejected the Change", f"The dev product price was **not** changed.\n{_game_block(err, 700)}{hint}")
-            saved = set_price("dev_product_robux", self.new)
-        elif self.kind == "subscription":
-            saved = set_price("subscription_robux", self.new)
-        else:
-            saved = set_price("points_cost", self.new)
-
-        embed = embed_ok("Price Updated", f"**{label}** price changed.")
-        embed.add_field(name="Old", value=fmt_price(self.kind, self.old), inline=True)
-        embed.add_field(name="New", value=fmt_price(self.kind, self.new), inline=True)
-        embed.add_field(name="Now Shown In", value=PRICE_SHOWN_IN[self.kind], inline=False)
-        if self.kind == "dev_product":
-            embed.add_field(name="Changed On Roblox", value="`Yes`", inline=True)
-        elif self.kind == "subscription":
-            embed.add_field(
-                name="Changed On Roblox",
-                value="`No` - only the shown price changed. Change the real price in Creator Hub.",
-                inline=False
-            )
-        if not saved:
-            embed.add_field(name="Warning", value="The database could not be reached. The new price only lasts until the bot restarts.", inline=False)
-        return embed
+PRICE_MAX = 1_000_000   # highest build price /price set accepts
 
 
 # -------------------------------------------------------------
@@ -3231,31 +3101,61 @@ class CommandsCog(commands.Cog):
 
 
     # =============================================================
-    # FREE MODE: /free (on, off, status)
+    # BUILD PRICE: /price set, on, off, status (owner only)
+    # While the price is ON, a standard build costs TE points (TE Premium builds for free).
+    # While it is OFF, everyone builds for free. The exempt list always builds for free.
     # =============================================================
-    @app_commands.command(name="free", description="Make server builds free for everyone, or turn it off again (owner only).")
-    @app_commands.describe(action="Turn free mode on, off, or check it.")
-    @app_commands.choices(action=[
-        app_commands.Choice(name="Turn On (builds are free)", value="on"),
-        app_commands.Choice(name="Turn Off (back to paid)", value="off"),
-        app_commands.Choice(name="Status", value="status"),
-    ])
-    async def free_cmd(self, interaction: discord.Interaction, action: app_commands.Choice[str]):
-        await interaction.response.defer(ephemeral=True)
-        if action.value == "status":
-            on = is_free_mode()
-            await interaction.followup.send(embed=embed_info("Free Mode", f"Free mode is **{'ON' if on else 'OFF'}**.", COLOR_GOLD if on else COLOR_GRAY), ephemeral=True)
-            return
-        want = action.value == "on"
-        saved = set_free_mode(want, str(interaction.user.id))
-        if want:
-            embed = embed_ok("Free Mode Is ON", "Server builds need **no payment** now. Standard members are built right away, with no DM and no points.")
-        else:
-            embed = embed_ok("Free Mode Is OFF", "Builds are paid again (Robux, points or TE Premium).")
-        embed.add_field(name="Change It Back", value="`/free`", inline=False)
+    price_group = app_commands.Group(name="price", description="What a server build costs in TE points (owner only).")
+
+    @staticmethod
+    def _price_embed(title: str, text: str, saved: bool = True) -> discord.Embed:
+        embed = embed_ok(title, text)
         if not saved:
             embed.add_field(name="Warning", value="It could not be saved to the database, so the website may not show the change.", inline=False)
+        return embed
+
+    @price_group.command(name="on", description="Make a standard build cost TE points again.")
+    async def price_on(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        saved = set_free_mode(False, str(interaction.user.id))
+        cost = get_prices()["points_cost"]
+        embed = self._price_embed("Price Is ON", f"A standard build costs **{cost:,} TE points** (or TE Premium). People on the `/exempt` list still build for free.", saved)
+        embed.add_field(name="Turn It Off", value="`/price off`", inline=False)
         await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @price_group.command(name="off", description="Make server builds free for everyone for now.")
+    async def price_off(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        saved = set_free_mode(True, str(interaction.user.id))
+        embed = self._price_embed("Price Is OFF", "Server builds are **free** for everyone. Standard members are built right away, with no DM and no points. The weekly build limit still applies.", saved)
+        embed.add_field(name="Turn It Back On", value="`/price on`", inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @price_group.command(name="set", description="Set how many TE points a standard build costs.")
+    @app_commands.describe(points=f"The new price in TE points (1 to {PRICE_MAX:,}).")
+    async def price_set(self, interaction: discord.Interaction, points: app_commands.Range[int, 1, PRICE_MAX]):
+        await interaction.response.defer(ephemeral=True)
+        old = get_prices()["points_cost"]
+        if points == old:
+            return await interaction.followup.send(embed=embed_info("No Change", f"A build already costs **{old:,} TE points**.", COLOR_GRAY), ephemeral=True)
+        saved = set_price("points_cost", int(points))
+        embed = self._price_embed("Price Changed", "The new price shows in the build DM and on its Use Points button.", saved)
+        embed.add_field(name="Old", value=f"`{old:,} pts`", inline=True)
+        embed.add_field(name="New", value=f"`{points:,} pts`", inline=True)
+        if is_free_mode():
+            embed.add_field(name="Note", value="The price is OFF right now, so builds are free until you run `/price on`.", inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @price_group.command(name="status", description="Show whether builds cost TE points right now, and how many.")
+    async def price_status(self, interaction: discord.Interaction):
+        free = is_free_mode()
+        cost = get_prices()["points_cost"]
+        text = (f"The price is **OFF**. Builds are free for everyone.\nWhen it is on, a build costs **{cost:,} TE points**." if free
+                else f"The price is **ON**. A standard build costs **{cost:,} TE points**. TE Premium builds for free.")
+        embed = embed_info("Build Price", text, COLOR_GRAY if free else COLOR_GOLD)
+        embed.add_field(name="Exempt (always free)", value=f"`{len(list_payment_exempt())}` people", inline=True)
+        embed.add_field(name="Commands", value="`/price on` `/price off` `/price set`", inline=False)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # =============================================================
     # PAYMENT EXEMPT: /exempt add, remove, list (bot owner only)
@@ -3446,108 +3346,9 @@ class CommandsCog(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # =============================================================
-    # PRICES: /change price
+    # LIMITS: /change limits
     # =============================================================
     change_group = app_commands.Group(name="change", description="Owner change tools.")
-
-    @change_group.command(name="price", description="Change a price: dev product, subscription display, or points (owner only).")
-    @app_commands.describe(
-        type="Which price to change.",
-        amount="Set the price to exactly this number.",
-        percentage="Change the current price by this percent. -20 = 20% cheaper, 15 = 15% more."
-    )
-    @app_commands.choices(type=[
-        app_commands.Choice(name="Dev Product (Robux)", value="dev_product"),
-        app_commands.Choice(name="Subscription (Robux)", value="subscription"),
-        app_commands.Choice(name="Points (build cost)", value="points"),
-    ])
-    async def change_price_cmd(
-        self,
-        interaction: discord.Interaction,
-        type: app_commands.Choice[str],
-        amount: Optional[app_commands.Range[int, 1, 1000000]] = None,
-        percentage: Optional[app_commands.Range[float, -99.0, 1000.0]] = None
-    ):
-        if (amount is None) == (percentage is None):
-            await interaction.response.send_message(
-                embed=embed_err("Choose One", "Give either `amount` (exact price) or `percentage` (change by percent). Not both, and not neither."),
-                ephemeral=True
-            )
-            return
-
-        await interaction.response.defer(ephemeral=True)
-        kind = type.value
-        prices = get_prices()
-        api = None
-        note = None
-
-        if kind == "points":
-            current = prices["points_cost"]
-        elif kind == "subscription":
-            current = prices["subscription_robux"]
-        else:
-            api_key = os.getenv("ROBLOX_OPEN_CLOUD_KEY", "").strip()
-            product_id = os.getenv("ROBLOX_DEV_PRODUCT_ID", "").strip()
-            if not api_key:
-                await interaction.followup.send(embed=embed_err("Missing API Key", "`ROBLOX_OPEN_CLOUD_KEY` is not set."), ephemeral=True)
-                return
-            if not product_id:
-                await interaction.followup.send(embed=embed_err("Missing Product ID", "`ROBLOX_DEV_PRODUCT_ID` is not set."), ephemeral=True)
-                return
-            async with aiohttp.ClientSession() as session:
-                universe_id = await resolve_universe_id(session)
-                if not universe_id:
-                    await interaction.followup.send(embed=embed_err("Universe Not Found", "Set `ROBLOX_UNIVERSE_ID`, or check `ROBLOX_PLACE_ID`."), ephemeral=True)
-                    return
-                live_price, live_error = await fetch_dev_product_price(session, api_key, universe_id, product_id)
-            api = {"key": api_key, "universe": universe_id, "product": product_id}
-            current = live_price if live_price is not None else prices["dev_product_robux"]
-            if live_price is None:
-                note = f"Could not read the current price from Roblox ({live_error}). Using the saved price."
-
-        if percentage is not None:
-            if current is None:
-                await interaction.followup.send(
-                    embed=embed_err("Current Price Unknown", "I cannot work out a percentage without the current price. Use `amount` instead."),
-                    ephemeral=True
-                )
-                return
-            new_price = max(1, round(current * (1 + percentage / 100)))
-        else:
-            new_price = int(amount)
-
-        if new_price > PRICE_MAX:
-            await interaction.followup.send(embed=embed_err("Price Too High", f"The highest allowed price is `{PRICE_MAX:,}`."), ephemeral=True)
-            return
-        if current is not None and new_price == current:
-            await interaction.followup.send(embed=embed_err("No Change", f"The price is already {fmt_price(kind, current)}."), ephemeral=True)
-            return
-
-        embed = discord.Embed(title="Confirm Price Change", color=COLOR_GOLD)
-        embed.add_field(name="Type", value=f"`{PRICE_LABELS[kind][0]}`", inline=True)
-        embed.add_field(name="Current", value=fmt_price(kind, current), inline=True)
-        embed.add_field(name="New", value=fmt_price(kind, new_price), inline=True)
-        if percentage is not None:
-            embed.add_field(name="Change", value=f"`{percentage:+g}%`", inline=True)
-        embed.add_field(name="Will Show In", value=PRICE_SHOWN_IN[kind], inline=False)
-        if kind == "dev_product":
-            embed.add_field(name="Roblox", value="This changes the real dev product price on Roblox right away.", inline=False)
-        elif kind == "subscription":
-            embed.add_field(
-                name="Important",
-                value=(
-                    "Roblox does not let bots change subscription prices. This only changes the price **shown** in "
-                    "the website text. Change the real price in Creator Hub (Roblox allows one change every 60 days, "
-                    "and price increases start 30 days after players are told)."
-                ),
-                inline=False
-            )
-        if note:
-            embed.add_field(name="Note", value=note, inline=False)
-        embed.set_footer(text="Press Confirm within 60 seconds.")
-
-        view = PriceChangeConfirmView(interaction.user.id, kind, current, new_price, api)
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
     @change_group.command(name="limits", description="Change the free limits for standard members (owner only).")
     @app_commands.describe(

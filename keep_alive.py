@@ -116,25 +116,11 @@ if MONGO_URI:
         print(f"[MongoDB Warning in Flask] {e}")
 
 
-def get_subscription_price() -> int:
-    """Price shown on the site. Set by the bot's /change price command (same database)."""
-    price = int(os.environ.get("DEFAULT_SUBSCRIPTION_PRICE", "299") or 299)
-    if db_settings is not None:
-        try:
-            doc = db_settings.find_one({"_id": "prices"}) or {}
-            value = doc.get("subscription_robux")
-            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-                price = value
-        except Exception as e:
-            print(f"[Price Read Error] {e}")
-    return price
-
-
 SITE_THEMES = {"blueprint", "winter", "halloween", "christmas", "spring", "summer", "stpatrick"}
 
 
 def get_free_mode() -> bool:
-    """True while the owner has turned on /free in the bot (same database)."""
+    """True while the owner has turned the build price off with /price off in the bot (same database)."""
     if db_settings is not None:
         try:
             return bool((db_settings.find_one({"_id": "free_mode"}) or {}).get("on", False))
@@ -3042,7 +3028,6 @@ def index():
         roblox_user=roblox_user,
         is_premium=is_premium,
         discord_client_id=DISCORD_CLIENT_ID,
-        subscription_price=get_subscription_price(),
         site_theme=(personal_theme if personal_theme in ("dark", "light") else get_site_theme()),
         design=(user_design := design_of(user["id"] if user and user.get("id") else "")),
         design_css=designs.css(user_design),
@@ -3055,7 +3040,6 @@ def index():
         pending_share=pending_share,
         is_owner=bool(user and str(user.get('id', '')) in OWNER_IDS),
         tos_gate=not tos_accepted(include_owner=True),
-        roblox_store_url=os.environ.get("ROBLOX_STORE_URL", "https://www.roblox.com/games/6094950399/Template-Engine#!/store").strip()
     )
 
 
@@ -3403,8 +3387,8 @@ Template Engine designs Discord server layouts and builds them with the Template
 # Your designs
 You own the designs you create. We keep them so you can open them later. Designs you choose to share can be seen by anyone with the link.
 
-# Payments and TE Premium
-Some builds cost server points or need TE Premium. When payment is switched on, a build starts only after payment is confirmed. Free periods can start or stop at any time.
+# Building and TE Premium
+While the build price is on, a standard build costs TE points, which you earn by being active, and a build starts only after payment is confirmed. TE Premium members build without paying and have no limits. TE Premium is bought with TE points in the shop. The price can be switched off or changed at any time, and standard members have a weekly limit on builds.
 
 # Limits and availability
 Some features have limits, such as how many designs you can submit in a short time. We can change limits, pause the site for maintenance, or change or remove features at any time.

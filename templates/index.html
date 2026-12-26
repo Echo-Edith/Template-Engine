@@ -1499,8 +1499,9 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <input class="form-control" id="own-maint-msg" maxlength="300" placeholder="Message people will see (empty = default)">
 <div class="own-row"><button class="btn-glass own-small" onclick="ownMaint(true)">Turn On</button><button class="btn-glass own-small" onclick="ownMaint(false)">Turn Off</button></div>
 <p class="own-note">When it is on, everyone except the staff sees "Back soon" on the website and in the bot. You can still use this panel.</p></div>
-<div class="editor-card"><div class="label-heading">Free mode</div>
-<div class="own-row"><span id="own-free-text">-</span><button class="btn-glass own-small" onclick="ownFree(true)">Turn On</button><button class="btn-glass own-small" onclick="ownFree(false)">Turn Off</button></div></div>
+<div class="editor-card"><div class="label-heading">Build price</div>
+<div class="own-row"><span id="own-free-text">-</span><button class="btn-glass own-small" onclick="ownFree(false)">Price on</button><button class="btn-glass own-small" onclick="ownFree(true)">Price off</button></div>
+<p class="own-note">While the price is on, a standard build costs TE points. While it is off, builds are free. Change the amount with <code>/price set</code> in Discord.</p></div>
 <div class="editor-card"><div class="label-heading">FREE LIMITS (0 = no limit)</div>
 <div class="own-row"><input class="form-control" id="own-lim-ai" type="number" min="0" placeholder="AI per day"><button class="btn-glass own-small" onclick="ownLimit('ai_per_day','own-lim-ai')">Save</button></div>
 <div class="own-row"><input class="form-control" id="own-lim-bw" type="number" min="0" placeholder="Builds per week"><button class="btn-glass own-small" onclick="ownLimit('builds_per_week','own-lim-bw')">Save</button></div></div>
@@ -2015,10 +2016,10 @@ Continue in 5s
 <strong>Free right now:</strong> Building a server layout needs no payment at the moment. Submit your design and the bot builds it.
 </div>
 <div data-fm="off" class="notice-badge">
-<strong><i class="fa-solid fa-circle-info"></i> Notice:</strong> Building a custom server layout costs server points, unless you have an active <strong>TE Premium</strong> subscription. Standard members also get a limited number of free AI generations per day and server builds per week. TE Premium has no limits.
+<strong><i class="fa-solid fa-circle-info"></i> Notice:</strong> Building a custom server layout costs TE points, unless you have <strong>TE Premium</strong>, which you can buy with TE points in the shop. Standard members also get a limited number of free AI generations per day and server builds per week. TE Premium has no limits.
 </div>
 <p style="font-size:0.88rem; color: var(--text-sub); margin-bottom: 20px; line-height: 1.5;">
-<span data-fm="on">Submitting this design sends your blueprint to the bot. It builds your server automatically. No staff review is needed.</span><span data-fm="off">Submitting this design sends your blueprint to the bot. The bot then DMs you the ways to pay (server points or TE Premium) and builds your server automatically once your payment is verified. No staff review is needed.</span>
+<span data-fm="on">Submitting this design sends your blueprint to the bot. It builds your server automatically. No staff review is needed.</span><span data-fm="off">Submitting this design sends your blueprint to the bot. The bot then DMs you how to pay (TE points) and builds your server automatically once your payment is verified. No staff review is needed.</span>
 </p>
 <div style="display:flex; gap:10px;">
 <button class="btn-glass btn-secondary" onclick="closePaymentNoticeModal()">
@@ -4449,7 +4450,7 @@ async function ownRefresh() {
         '<div><b>' + (c.website_users || 0) + '</b>Site users</div><div><b>' + (c.designs || 0) + '</b>Designs</div><div><b>' + (c.codes || 0) + '</b>Codes</div>';
     document.getElementById('own-maint-text').textContent = o.maintenance && o.maintenance.on ? 'Maintenance is ON' : 'Maintenance is OFF';
     if (o.maintenance && o.maintenance.on && !document.getElementById('own-maint-msg').value) document.getElementById('own-maint-msg').value = o.maintenance.message || '';
-    document.getElementById('own-free-text').textContent = 'Free mode is ' + (o.free_mode ? 'ON' : 'OFF');
+    document.getElementById('own-free-text').textContent = (o.free_mode ? 'Price is OFF: builds are free' : 'Price is ON: builds cost TE points');
     document.getElementById('own-lim-ai').value = o.limits.ai_per_day;
     document.getElementById('own-lim-bw').value = o.limits.builds_per_week;
     if (o.trivia) {

@@ -160,9 +160,6 @@ USER_POINTS_DATA = {}
 
 # In-memory tracking for generated verification codes { user_id: { "code": "TE-12345", "expires_at": float } }
 
-# In-memory tracking for used Dev Product receipt/transaction IDs to ensure ONE-TIME use
-USED_DEV_PRODUCT_RECEIPTS = set()
-
 # In-memory tracking for points anti-spam system
 # Structure: { user_id: { "last_time": float, "msg_count": int, "last_content": str, "penalty_until": float } }
 USER_MSG_TRACKER = {}
@@ -1599,7 +1596,7 @@ def build_denied_embed(guild_name: str, reason: str) -> discord.Embed:
 # -------------------------------------------------------------
 # PRICES (shared with the website through MongoDB: settings / "prices")
 # -------------------------------------------------------------
-DEFAULT_PRICES = {"subscription_robux": 299, "points_cost": 100, "dev_product_robux": None}
+DEFAULT_PRICES = {"points_cost": 100}   # what a standard member pays in TE points for a build while the price is on
 # =====================================================================
 # WEBSITE THEMES (/theme). The website reads the same database value.
 # =====================================================================
@@ -1851,7 +1848,8 @@ async def sync_premium_roles(bot: commands.Bot, only_users: Optional[set] = None
 
 
 # =====================================================================
-# FREE MODE (/free): server builds need no payment while it is on.
+# BUILD PRICE OFF (/price off): server builds need no payment while it is on.
+# (Stored as "free mode", so older saved settings keep working.)
 # =====================================================================
 LOCAL_FREE_MODE = {"on": False}
 
@@ -2172,7 +2170,7 @@ LOCAL_PRICES: Dict[str, int] = {}
 
 
 def get_prices() -> dict:
-    """Current prices. dev_product_robux stays None until it is known (set by /change price)."""
+    """Current prices (set with /price set)."""
     prices = dict(DEFAULT_PRICES)
     prices.update({k: v for k, v in LOCAL_PRICES.items() if k in prices})
     if db_settings is not None:
@@ -4226,16 +4224,13 @@ class NonPremiumDeploymentView(discord.ui.View):
         super().__init__(timeout=None)
         self.bot = bot
         self.build_id = str(build_id or "")
-        # The price shown in the DM is the price charged, even if /change price runs later
+        # The price shown in the DM is the price charged, even if /price set runs later
         self.points_cost = int(points_cost)
         self.use_points_btn.label = f"Use Points ({self.points_cost:,} Pts)"
         self.submitting_user_id = str(submitting_user_id)
         self.target_guild_id = str(target_guild_id)
         self.layout = layout or {}
 
-        premium_url = os.getenv("ROBLOX_STORE_URL", "https://www.roblox.com/games/6094950399/Template-Engine#!/store").strip()
-        if premium_url:
-            self.add_item(discord.ui.Button(label="Get TE Premium", url=premium_url, style=discord.ButtonStyle.link))
         invite_url = os.getenv("DISCORD_SERVER_INVITE", "").strip()
         if invite_url.startswith("http"):
             self.add_item(discord.ui.Button(label="Join Our Server", url=invite_url, style=discord.ButtonStyle.link))
@@ -5180,7 +5175,7 @@ async def run_owner_job(bot, job: dict) -> str:
         on = bool(p.get("on"))
         if not set_free_mode(on, by):
             raise ValueError("Could not save to the database.")
-        return f"Free mode is {'ON' if on else 'OFF'}."
+        return "Price is OFF: server builds are free." if on else "Price is ON: server builds cost TE points again."
 
     if t == "limit":
         key = str(p.get("key", ""))
@@ -6459,9 +6454,8 @@ class FeaturesCog(commands.Cog):
         embed.add_field(
             name="Option 2: TE Premium",
             value=(
-                f"Subscribe on Roblox (**{prices['subscription_robux']:,} Robux/mo**) "
-                "for instant automatic builds with no limits, or get it free for 30 days while you boost our server.\n"
-                "The subscription needs a synced Roblox account (see below)."
+                "Buy TE Premium with your points in `/shop` for instant automatic builds with no limits, "
+                "or get it free for 30 days while you boost our server."
             ),
             inline=False
         )
