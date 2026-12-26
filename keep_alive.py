@@ -1179,6 +1179,8 @@ _OWNER_LOG = {}
 
 # job type -> the only settings the website may send for it
 OWNER_JOB_SPECS = {
+    "antiraid_config": {"enabled", "join_count", "join_window", "young_days", "young_count", "young_window", "alert_channel_id", "alert_role_id", "skip", "auto_unlock_minutes"},
+    "antiraid_lock": set(), "antiraid_unlock": set(), "antiraid_refresh": set(),
     "panel": {"kind", "channel_id", "description"},
     "ticket_setup": {"category_id", "staff_role_id", "log_channel_id", "channel_id"},
     "greeting": {"guild_id", "kind", "channel_id", "message", "enabled"},
@@ -1707,6 +1709,28 @@ def api_owner_health():
     recent = sum(int(e.get("n") or 1) for e in out["errors"] if now - float(e.get("at") or 0) < 3600)
     out["warnings"] = _health_warnings(out["online"], out["age"] or 0, h, month_gb, recent, out["queue"])
     return jsonify(out)
+
+
+@app.route("/api/owner/antiraid")
+@owner_only
+def api_owner_antiraid():
+    """What the bot saved about the anti-raid shield: settings, lock state and the channel and role lists."""
+    import guard_rules
+    doc = {}
+    if db_settings is not None:
+        try:
+            doc = db_settings.find_one({"_id": "antiraid"}) or {}
+        except Exception as e:
+            print(f"[Owner Anti-Raid Error] {e}")
+    cfg = guard_rules.clean_raid_config(doc.get("config"))
+    st = doc.get("state") if isinstance(doc.get("state"), dict) else {}
+    lists = doc.get("lists") if isinstance(doc.get("lists"), dict) else {}
+    return jsonify({"success": True, "guild_id": "1284513257574629458", "seen": bool(doc), "updated": doc.get("updated") or 0,
+                    "config": dict(cfg, alert_channel_id=str(cfg["alert_channel_id"] or ""), alert_role_id=str(cfg["alert_role_id"] or ""),
+                                   skip_channel_ids=[str(x) for x in cfg["skip_channel_ids"]]),
+                    "state": {"locked": bool(st.get("locked")), "since": st.get("since") or 0, "unlock_at": st.get("unlock_at") or 0,
+                              "reason": str(st.get("reason") or "")[:300], "by": str(st.get("by") or "")[:100], "partial": str(st.get("partial") or "")[:300]},
+                    "channels": (lists.get("channels") or [])[:250], "roles": (lists.get("roles") or [])[:200]})
 
 
 @app.route("/api/owner/job", methods=["POST"])

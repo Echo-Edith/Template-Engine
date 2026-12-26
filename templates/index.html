@@ -1468,6 +1468,7 @@ body.tos-locked { overflow: hidden; }
 <div class="own-tabs" id="own-tabs">
 <button class="btn-glass on" data-tab="overview">Overview</button>
 <button class="btn-glass btn-secondary-link" data-tab="health">Bot health</button>
+<button class="btn-glass btn-secondary-link" data-tab="antiraid">Anti-raid</button>
 <button class="btn-glass btn-secondary-link" data-tab="panels">Panels</button>
 <button class="btn-glass btn-secondary-link" data-tab="codes">Codes</button>
 <button class="btn-glass btn-secondary-link" data-tab="servers">Servers</button>
@@ -1593,6 +1594,29 @@ body.tos-locked { overflow: hidden; }
 <p class="own-note">Items from <code>/shop</code>. A new price works at once in Discord and on the website.</p><div id="shop-discord"></div></div>
 <div class="editor-card"><div class="label-heading">Website themes</div><div id="shop-skins"></div></div>
 <div class="editor-card"><div class="label-heading">Name colors</div><div id="shop-colors"></div></div>
+</div>
+
+<div class="own-sec" id="own-antiraid">
+<div class="editor-card">
+<div class="label-heading">Anti-raid</div>
+<div id="ar-status" class="own-note" style="margin:0 0 10px;">Loading...</div>
+<p class="own-note" style="margin-top:0;">Works in one server only. When many people join at once, or many brand-new accounts join, the bot stops <b>@everyone</b> from talking until it is unlocked. Roles that have their own Send Messages permission (staff, for example) can still talk.</p>
+<div class="own-row"><button class="btn-glass" id="ar-lock" onclick="arAct('antiraid_lock')"><i class="fa-solid fa-lock"></i> Lock now</button><button class="btn-glass btn-secondary-link" id="ar-unlock" onclick="arAct('antiraid_unlock')"><i class="fa-solid fa-lock-open"></i> Unlock now</button></div>
+</div>
+<div class="editor-card">
+<div class="label-heading">Settings</div>
+<label class="td-chk"><input type="checkbox" id="ar-on"> Watch new joins and lock the chat when a raid looks likely</label>
+<div class="label-heading" style="margin-top:12px;">Many people join at once</div>
+<div class="own-row"><label class="own-note">People<input class="form-control" id="ar-jc" type="number" min="2" max="50" inputmode="numeric"></label><label class="own-note">Within (seconds)<input class="form-control" id="ar-jw" type="number" min="2" max="300" inputmode="numeric"></label></div>
+<div class="label-heading" style="margin-top:12px;">Many new accounts join</div>
+<div class="own-row"><label class="own-note">Accounts<input class="form-control" id="ar-yc" type="number" min="2" max="50" inputmode="numeric"></label><label class="own-note">Younger than (days)<input class="form-control" id="ar-yd" type="number" min="1" max="365" inputmode="numeric"></label><label class="own-note">Within (seconds)<input class="form-control" id="ar-yw" type="number" min="5" max="600" inputmode="numeric"></label></div>
+<div class="label-heading" style="margin-top:12px;">After a lock</div>
+<div class="own-row"><label class="own-note">Unlock by itself after (minutes, 0 = never)<input class="form-control" id="ar-au" type="number" min="0" max="1440" inputmode="numeric"></label></div>
+<div class="own-row"><label class="own-note">Alert channel (with the Unlock button)<select class="form-control" id="ar-ch"></select></label><label class="own-note">Role to ping in the alert<select class="form-control" id="ar-role"></select></label></div>
+<details style="margin-top:8px;"><summary class="own-note" style="cursor:pointer;">Channels the lock should not touch (<span id="ar-skipn">0</span>)</summary><div id="ar-skip" class="sl-checks" style="margin-top:6px;"></div></details>
+<div class="own-row" style="margin-top:12px;"><button class="btn-glass" id="ar-save" onclick="arSave()"><i class="fa-solid fa-floppy-disk"></i> Save settings</button><button class="btn-glass btn-secondary-link" onclick="arAct('antiraid_refresh')">Refresh channel and role lists</button></div>
+<p class="own-note">The bot needs Manage Roles, and Manage Channels for channels where @everyone is explicitly allowed to talk. Its role must be above @everyone, which it always is.</p>
+</div>
 </div>
 
 <div class="own-sec" id="own-health">
@@ -3917,6 +3941,46 @@ async function ownApi(url, body) {
     if (!r.ok && !j.error) j.error = 'Error ' + r.status;
     return j;
 }
+
+// ---------- Owner Panel: Anti-raid ----------
+const AR = {data: null, timer: null};
+function arSel(id, items, selected, none) {
+    const el = document.getElementById(id);
+    el.innerHTML = '<option value="">' + escapeHtml(none) + '</option>' + items.map(i => '<option value="' + escapeHtml(i.id) + '"' + (i.id === selected ? ' selected' : '') + '>' + escapeHtml(i.name) + '</option>').join('');
+    if (selected && !items.some(i => i.id === selected)) el.insertAdjacentHTML('beforeend', '<option value="' + escapeHtml(selected) + '" selected>(not in the list, refresh)</option>');
+}
+function arRender(statusOnly) {
+    const d = AR.data; if (!d) return;
+    const c = d.config, st = d.state, box = document.getElementById('ar-status');
+    if (!d.seen) box.innerHTML = 'The bot has not reported yet. Start the bot, then press Refresh channel and role lists.';
+    else if (st.locked) box.innerHTML = '<b>Locked.</b> ' + escapeHtml(st.reason) + ' Started ' + escapeHtml(saleWhen(st.since)) + (st.by ? ' by ' + escapeHtml(st.by) : '') + (st.unlock_at ? '. Unlocks by itself at ' + escapeHtml(saleWhen(st.unlock_at)) : '. It stays locked until you unlock it') + '.' + (st.partial ? ' <i>' + escapeHtml(st.partial) + '</i>' : '');
+    else box.innerHTML = c.enabled ? '<b>Watching.</b> The chat is open.' : '<b>Off.</b> The chat is open and nothing is being watched.';
+    document.getElementById('ar-lock').disabled = !!st.locked; document.getElementById('ar-unlock').disabled = !st.locked;
+    if (statusOnly) return;      // a refresh while the owner is typing only updates the status
+    document.getElementById('ar-on').checked = !!c.enabled;
+    [['ar-jc', c.join_count], ['ar-jw', c.join_window], ['ar-yc', c.young_count], ['ar-yd', c.young_days], ['ar-yw', c.young_window], ['ar-au', c.auto_unlock_minutes]].forEach(([id, v]) => document.getElementById(id).value = v);
+    arSel('ar-ch', d.channels.map(x => ({id: x.id, name: '#' + x.name + (x.category ? ' (' + x.category + ')' : '')})), c.alert_channel_id, 'No alert message');
+    arSel('ar-role', d.roles.map(x => ({id: x.id, name: '@' + x.name})), c.alert_role_id, 'Do not ping anyone');
+    document.getElementById('ar-skip').innerHTML = d.channels.map(x => '<label><input type="checkbox" value="' + escapeHtml(x.id) + '"' + (c.skip_channel_ids.includes(x.id) ? ' checked' : '') + '> #' + escapeHtml(x.name) + '</label>').join('') || '<span class="own-note">Press Refresh channel and role lists first.</span>';
+    document.getElementById('ar-skipn').textContent = c.skip_channel_ids.length;
+}
+async function arLoad(quiet) {
+    const j = await ownApi('/api/owner/antiraid');
+    if (j.error) { if (!quiet) ownMsg(j.error, false); return; }
+    AR.data = j; arRender(!!quiet && AR.dirty); if (!(quiet && AR.dirty)) AR.dirty = false;
+    clearInterval(AR.timer); AR.timer = setInterval(() => { if (!document.hidden && document.getElementById('own-antiraid').classList.contains('on')) arLoad(true); else if (!document.getElementById('own-antiraid').classList.contains('on')) clearInterval(AR.timer); }, 20000);
+}
+async function arAct(type) {
+    if (type === 'antiraid_lock' && !confirm('Lock the chat now? @everyone will not be able to talk until you unlock it.')) return;
+    await ownJob(type, {}, () => arLoad(true));
+}
+async function arSave() {
+    const num = id => parseInt(document.getElementById(id).value, 10);
+    const skip = [...document.querySelectorAll('#ar-skip input:checked')].map(c => c.value).join(',');
+    await ownJob('antiraid_config', {enabled: document.getElementById('ar-on').checked, join_count: num('ar-jc') || 0, join_window: num('ar-jw') || 0, young_count: num('ar-yc') || 0, young_days: num('ar-yd') || 0, young_window: num('ar-yw') || 0,
+        auto_unlock_minutes: isNaN(num('ar-au')) ? 0 : num('ar-au'), alert_channel_id: document.getElementById('ar-ch').value, alert_role_id: document.getElementById('ar-role').value, skip}, () => arLoad(true));
+}
+document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#own-antiraid')) AR.dirty = true; });
 async function ownJob(type, params, after) {
     ownMsg('Sending to the bot...', true, true);
     const j = await ownApi('/api/owner/job', {type, params});
@@ -4271,6 +4335,7 @@ function ownTab(name) {
     if (name === 'shop') shopLoad();
     if (name === 'rebrand') rbLoad();
     if (name === 'rules') rulesLoad();
+    if (name === 'antiraid') arLoad();
     if (name === 'overview') ownHeistLoad();
     clearInterval(SEC.timer); clearInterval(HEALTH.timer);
     if (name === 'health') { healthLoad(false); HEALTH.timer = setInterval(() => { if (!document.hidden) healthLoad(true); }, 15000); }

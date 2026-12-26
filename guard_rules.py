@@ -235,3 +235,78 @@ def note_edit(state: SlowState, value: int, now: float):
     state.cur = value
     state.lower_since = 0.0
     state.edits.append(now)
+
+
+# ----- anti-raid (one server only, see cogs/antiraid.py) -----
+from collections import deque
+
+RAID_DEFAULTS = {"enabled": False, "join_count": 5, "join_window": 10, "young_days": 7, "young_count": 3, "young_window": 60,
+                 "alert_channel_id": 0, "alert_role_id": 0, "skip_channel_ids": [], "auto_unlock_minutes": 30}
+MAX_SKIP_CHANNELS = 30
+
+
+def _num(v, default, lo, hi):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, n))
+
+
+def clean_raid_config(raw, base=None):
+    """A safe anti-raid config. Missing or broken values fall back to `base` (or the defaults)."""
+    base = dict(RAID_DEFAULTS, **(base or {}))
+    raw = raw if isinstance(raw, dict) else {}
+    out = {
+        "enabled": bool(raw["enabled"]) if "enabled" in raw else bool(base["enabled"]),
+        "join_count": _num(raw.get("join_count", base["join_count"]), base["join_count"], 2, 50),
+        "join_window": _num(raw.get("join_window", base["join_window"]), base["join_window"], 2, 300),
+        "young_days": _num(raw.get("young_days", base["young_days"]), base["young_days"], 1, 365),
+        "young_count": _num(raw.get("young_count", base["young_count"]), base["young_count"], 2, 50),
+        "young_window": _num(raw.get("young_window", base["young_window"]), base["young_window"], 5, 600),
+        "auto_unlock_minutes": _num(raw.get("auto_unlock_minutes", base["auto_unlock_minutes"]), base["auto_unlock_minutes"], 0, 1440),
+    }
+    for key in ("alert_channel_id", "alert_role_id"):
+        out[key] = _int_id(raw[key]) if key in raw else int(base[key] or 0)
+    if "skip_channel_ids" in raw:
+        src = raw["skip_channel_ids"]
+        if isinstance(src, str):
+            src = src.replace(";", ",").split(",")
+    else:
+        src = base["skip_channel_ids"]
+    skip = []
+    for x in src if isinstance(src, (list, tuple)) else []:
+        cid = _int_id(x)
+        if cid and cid not in skip:
+            skip.append(cid)
+    out["skip_channel_ids"] = skip[:MAX_SKIP_CHANNELS]
+    return out
+
+
+class RaidWatch:
+    """Counts recent joins in memory. note() says why the server should lock, or None."""
+
+    def __init__(self):
+        self.joins = deque(maxlen=500)      # (time, young, label)
+
+    def clear(self):
+        self.joins.clear()
+
+    def note(self, cfg: dict, now: float, age_days: float, label: str):
+        self.joins.append((now, age_days < cfg["young_days"], label))
+        horizon = max(cfg["join_window"], cfg["young_window"])
+        while self.joins and now - self.joins[0][0] > horizon:
+            self.joins.popleft()
+        recent = [j for j in self.joins if now - j[0] <= cfg["join_window"]]
+        if len(recent) >= cfg["join_count"]:
+            return "mass", recent
+        young = [j for j in self.joins if j[1] and now - j[0] <= cfg["young_window"]]
+        if len(young) >= cfg["young_count"]:
+            return "young", young
+        return None
+
+
+def raid_reason(kind: str, cfg: dict, hits) -> str:
+    if kind == "mass":
+        return f"{len(hits)} people joined within {cfg['join_window']} seconds (the limit is {cfg['join_count']})."
+    return f"{len(hits)} accounts younger than {cfg['young_days']} days joined within {cfg['young_window']} seconds (the limit is {cfg['young_count']})."

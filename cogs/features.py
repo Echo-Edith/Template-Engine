@@ -5137,6 +5137,11 @@ async def run_owner_job(bot, job: dict) -> str:
         return await _dash_apply(bot, p, by)
     if t == "server_apply":
         return await _dash_server_apply(bot, p, by)
+    if t.startswith("antiraid_"):
+        cog = bot.get_cog("AntiRaidCog")
+        if cog is None:
+            raise ValueError("The anti-raid shield is not running.")
+        return await cog.run_job(t, p)
 
     if t == "panel":
         kind = p.get("kind")
