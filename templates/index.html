@@ -1537,12 +1537,8 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <p class="own-note" id="own-guild-note"></p></div>
 <div class="editor-card"><div class="label-heading">Post a panel (embed with buttons)</div>
 <select class="form-control" id="own-panel-ch"></select>
-<textarea class="form-control" id="own-panel-desc" rows="3" maxlength="2000" placeholder="Text above the buttons (empty = default text)" style="margin-top:8px;"></textarea>
 <div class="own-row">
-<button class="btn-glass" onclick="ownPanel('verification')">Roblox Verification</button>
-<button class="btn-glass" onclick="ownPanel('unsync')">Roblox Un-Sync</button>
-<button class="btn-glass" onclick="ownPanel('ticket')">Ticket Buttons</button></div>
-<p class="own-note">The text box is used by the Verification and Un-Sync panels.</p></div>
+<button class="btn-glass" onclick="ownPanel('ticket')">Ticket Buttons</button></div></div>
 <div class="editor-card"><div class="label-heading">Ticket setup</div>
 <select class="form-control" id="own-t-cat"></select>
 <select class="form-control" id="own-t-role" style="margin-top:8px;"></select>
@@ -4545,7 +4541,7 @@ function ownTheme() { ownJob('theme', {theme: document.getElementById('own-theme
 function ownPanel(kind) {
     const ch = document.getElementById('own-panel-ch').value;
     if (!ch) { ownMsg('Choose a server and a channel first.', false); return; }
-    ownJob('panel', {kind, channel_id: ch, description: document.getElementById('own-panel-desc').value});
+    ownJob('panel', {kind, channel_id: ch});
 }
 function ownTicketSetup() {
     const v = id => document.getElementById(id).value;

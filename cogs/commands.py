@@ -35,8 +35,6 @@ from cogs.features import (
     get_site_theme,
     set_site_theme,
     BOT_OWNER_ID,
-    RobloxVerificationView,
-    RobloxUnsyncView,
     GiveawayView,
     giveaway_payload,
     giveaway_reward_text,
@@ -1653,60 +1651,7 @@ class CommandsCog(commands.Cog):
         except Exception:
             pass
 
-    # -------------------------------------------------------------
-    # SLASH COMMAND: SET VERIFICATION OR UNSYNC INTERACTIVE PANELS
-    # -------------------------------------------------------------
-    set_group = app_commands.Group(name="set", description="Owner setup tools: panels and promo codes.")
-
-    @set_group.command(name="panel", description="Deploy verification or un-sync interactive embed panels into a channel.")
-    @app_commands.describe(
-        action="Select whether to deploy the verification or un-sync panel.",
-        channel="The target channel to send the embed panel into.",
-        description="Custom description text for the panel."
-    )
-    @app_commands.choices(action=[
-        app_commands.Choice(name="Verification Panel", value="verification"),
-        app_commands.Choice(name="Un-Sync Panel", value="un-sync")
-    ])
-    async def set_panel_cmd(
-        self,
-        interaction: discord.Interaction,
-        action: app_commands.Choice[str],
-        channel: discord.TextChannel,
-        description: str
-    ):
-        await interaction.response.defer(ephemeral=True)
-
-        try:
-            if action.value == "verification":
-                embed = discord.Embed(
-                    title="Roblox Account Verification",
-                    description=description,
-                    color=0x8B5CF6
-                )
-                embed.set_footer(text="Template Engine Roblox Synchronization System")
-                view = RobloxVerificationView()
-            else:
-                embed = discord.Embed(
-                    title="Un-Sync Roblox Account",
-                    description=description,
-                    color=0xF43F5E
-                )
-                embed.set_footer(text="Template Engine Account Management")
-                view = RobloxUnsyncView()
-
-            await channel.send(embed=embed, view=view)
-
-            confirm_embed = discord.Embed(
-                title="Panel Successfully Deployed",
-                description=f"Deployed **{action.name}** into {channel.mention}.",
-                color=0x2ECC71
-            )
-            await interaction.followup.send(embed=confirm_embed, ephemeral=True)
-
-        except Exception as e:
-            print(f"[Set Command Error] {e}")
-            await interaction.followup.send(f"Failed to deploy panel: `{str(e)}`", ephemeral=True)
+    set_group = app_commands.Group(name="set", description="Owner setup tools: points and promo codes.")
 
     # -------------------------------------------------------------
     # SLASH COMMAND: CHECK USER POINTS

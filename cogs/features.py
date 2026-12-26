@@ -159,7 +159,6 @@ LOCAL_PERSISTENT_USERS = {}
 USER_POINTS_DATA = {}
 
 # In-memory tracking for generated verification codes { user_id: { "code": "TE-12345", "expires_at": float } }
-PENDING_VERIFICATION_CODES = {}
 
 # In-memory tracking for used Dev Product receipt/transaction IDs to ensure ONE-TIME use
 USED_DEV_PRODUCT_RECEIPTS = set()
@@ -4157,168 +4156,6 @@ async def process_ticket_autoclose(bot: commands.Bot):
 
 
 # -------------------------------------------------------------
-# ROBLOX VERIFICATION MODAL & PERSISTENT VIEWS
-# -------------------------------------------------------------
-class RobloxVerifyModal(discord.ui.Modal, title="Roblox Account Verification"):
-    username_input = discord.ui.TextInput(
-        label="Exact Roblox Username",
-        placeholder="e.g. Builderman",
-        required=True,
-        max_length=50
-    )
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
-
-        user_id = str(interaction.user.id)
-        r_username = self.username_input.value.strip()
-
-        # Retrieve stored verification code
-        code_data = PENDING_VERIFICATION_CODES.get(user_id)
-        if not code_data or datetime.now(timezone.utc).timestamp() > code_data.get("expires_at", 0):
-            embed = discord.Embed(
-                title="Code Expired or Missing",
-                description="No active verification code found. Please click **Generate Code** first before verifying.",
-                color=0xF43F5E
-            )
-            await interaction.followup.send(embed=embed, ephemeral=True)
-            return
-
-        expected_code = code_data.get("code")
-
-        try:
-            async with aiohttp.ClientSession() as session:
-                # Resolve Roblox Username to User ID
-                async with session.post("https://users.roblox.com/v1/usernames/users", json={"usernames": [r_username], "excludeBannedUsers": False}) as resp:
-                    if resp.status != 200:
-                        await interaction.followup.send("Failed to query Roblox API. Please try again later.", ephemeral=True)
-                        return
-                    data = await resp.json()
-                    user_list = data.get("data", [])
-                    if not user_list:
-                        await interaction.followup.send(f"Roblox user `{r_username}` was not found.", ephemeral=True)
-                        return
-                    
-                    r_id = str(user_list[0].get("id"))
-                    actual_name = user_list[0].get("name")
-
-                # Fetch Roblox Bio / Description
-                async with session.get(f"https://users.roblox.com/v1/users/{r_id}") as resp:
-                    if resp.status != 200:
-                        await interaction.followup.send("Failed to fetch user profile details from Roblox.", ephemeral=True)
-                        return
-                    profile_data = await resp.json()
-                    description = profile_data.get("description", "")
-
-            if expected_code not in description:
-                embed = discord.Embed(
-                    title="Verification Code Missing in Bio",
-                    description=f"Could not find `{expected_code}` in the profile bio for **{actual_name}**.\n\nPlease update your Roblox bio, save it, and click Verify again.",
-                    color=0xF43F5E
-                )
-                await interaction.followup.send(embed=embed, ephemeral=True)
-                return
-
-            roblox_payload = {"id": r_id, "username": actual_name}
-            if db_users is not None:
-                try:
-                    db_users.update_one(
-                        {"discord_id": user_id},
-                        {"$set": {
-                            "discord_id": user_id,
-                            "roblox_data": roblox_payload,
-                            "updated_at": datetime.now(timezone.utc).isoformat()
-                        }},
-                        upsert=True
-                    )
-                except Exception as e:
-                    print(f"[Mongo Save Roblox Link Error] {e}")
-
-            PENDING_VERIFICATION_CODES.pop(user_id, None)
-
-            embed = discord.Embed(
-                title="Account Successfully Linked!",
-                description=f"Your Discord account has been verified and linked to Roblox account **{actual_name}** (`{r_id}`).",
-                color=0x2ECC71
-            )
-            await interaction.followup.send(embed=embed, ephemeral=True)
-
-        except Exception as e:
-            print(f"[Roblox Verification Error] {e}")
-            await interaction.followup.send(f"Verification error: `{str(e)}`", ephemeral=True)
-
-
-class RobloxVerificationView(discord.ui.View):
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        return await blocked_check(interaction)
-
-    def __init__(self):
-        super().__init__(timeout=None)
-
-    @discord.ui.button(label="Generate Code", style=discord.ButtonStyle.primary, custom_id="btn_verify_gen_code")
-    async def gen_code_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        user_id = str(interaction.user.id)
-        rand_num = random.randint(10000, 99999)
-        code = f"TE-{rand_num}"
-        exp_time = datetime.now(timezone.utc).timestamp() + (15 * 60)
-
-        PENDING_VERIFICATION_CODES[user_id] = {
-            "code": code,
-            "expires_at": exp_time
-        }
-
-        embed = discord.Embed(
-            title="Verification Code Generated",
-            description=f"Your verification code is:\n\n`{code}`\n\n**Instructions:**\n1. Copy the code above.\n2. Paste it anywhere into your Roblox profile **About / Bio**.\n3. Save your Roblox profile.\n4. Click the **Verify Account** button below.",
-            color=0x8B5CF6
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
-
-    @discord.ui.button(label="Verify Account", style=discord.ButtonStyle.success, custom_id="btn_verify_submit")
-    async def verify_submit_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(RobloxVerifyModal())
-
-    @discord.ui.button(label="Help", style=discord.ButtonStyle.secondary, custom_id="btn_verify_help")
-    async def verify_help_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        embed = discord.Embed(
-            title="Roblox Verification Guide",
-            description="**How to link your account:**\n\n1. Click **Generate Code** to receive a code starting with `TE-`.\n2. Open your Roblox profile settings.\n3. Paste the code into your **About** (Bio) section and click Save.\n4. Return here and click **Verify Account**, then enter your exact Roblox username.\n\nOnce verified, your Roblox account will be connected to Template Engine.",
-            color=0x8B5CF6
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
-
-
-class RobloxUnsyncView(discord.ui.View):
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        return await blocked_check(interaction)
-
-    def __init__(self):
-        super().__init__(timeout=None)
-
-    @discord.ui.button(label="Un-Sync Account", style=discord.ButtonStyle.danger, custom_id="btn_unsync_account")
-    async def unsync_account_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.defer(ephemeral=True)
-
-        user_id = str(interaction.user.id)
-
-        if db_users is not None:
-            try:
-                db_users.update_one(
-                    {"discord_id": user_id},
-                    {"$unset": {"roblox_data": ""}}
-                )
-            except Exception as e:
-                print(f"[Mongo Unsync Error] {e}")
-
-        embed = discord.Embed(
-            title="Account Un-Synced",
-            description="Your Roblox account link has been successfully removed.",
-            color=0x2ECC71
-        )
-        await interaction.followup.send(embed=embed, ephemeral=True)
-
-
-# -------------------------------------------------------------
 # INTERACTIVE UI FOR PREMIUM MISSING BOT RETRY
 # -------------------------------------------------------------
 class PremiumMissingBotView(discord.ui.View):
@@ -4715,8 +4552,6 @@ JOBS_BUSY_SECONDS = _env_num("JOBS_BUSY_SECONDS", 1, 1, 10)      # how often rig
 JOBS_BUSY_FOR = _env_num("JOBS_BUSY_FOR", 90, 10, 600)           # how long that fast mode lasts
 OWNER_DATA_FULL_EVERY = _env_num("OWNER_DATA_FULL_EVERY", 900, 120, 3600)   # the full server list is saved at least this often
 JOBS_STATE = {"busy_until": 0.0}
-VERIFY_PANEL_TEXT = "Link your Roblox account to Template Engine. Press **Generate Code**, paste the code in your Roblox bio, then press **Verify Account**."
-UNSYNC_PANEL_TEXT = "Press the button below to remove the Roblox account that is linked to your Discord account."
 
 
 def build_ticket_panel_embed() -> discord.Embed:
@@ -5157,16 +4992,7 @@ async def run_owner_job(bot, job: dict) -> str:
     if t == "panel":
         kind = p.get("kind")
         ch = await _job_text_channel(bot, p)
-        text = str(p.get("description") or "").strip()[:2000]
-        if kind == "verification":
-            embed = discord.Embed(title="Roblox Account Verification", description=text or VERIFY_PANEL_TEXT, color=0x8B5CF6)
-            embed.set_footer(text="Template Engine Roblox Synchronization System")
-            view, label = RobloxVerificationView(), "Verification"
-        elif kind == "unsync":
-            embed = discord.Embed(title="Un-Sync Roblox Account", description=text or UNSYNC_PANEL_TEXT, color=0xF43F5E)
-            embed.set_footer(text="Template Engine Account Management")
-            view, label = RobloxUnsyncView(), "Un-Sync"
-        elif kind == "ticket":
+        if kind == "ticket":
             embed, view, label = build_ticket_panel_embed(), TicketPanelView(), "Ticket"
         else:
             raise ValueError("Unknown panel type.")
@@ -6648,16 +6474,6 @@ class FeaturesCog(commands.Cog):
             ),
             inline=False
         )
-        embed.add_field(
-            name="How to Sync Your Roblox Account",
-            value=(
-                "Only TE Premium (Roblox subscription) needs this.\n"
-                "1. Join the Template Engine Discord server.\n"
-                "2. Open the `#account-sync` channel.\n"
-                "3. Follow the steps there to link your Roblox account."
-            ),
-            inline=False
-        )
 
         view = NonPremiumDeploymentView(
             bot=self.bot,
@@ -6958,8 +6774,6 @@ async def setup(bot: commands.Bot):
     brand.refresh(force=True)
     BRAND_SEEN["ver"] = brand.version()
     # Register persistent views for static panels
-    bot.add_view(RobloxVerificationView())
-    bot.add_view(RobloxUnsyncView())
     bot.add_view(PremiumMissingBotView())
     bot.add_view(GiveawayView())
     bot.add_view(TicketPanelView())

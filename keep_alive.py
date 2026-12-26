@@ -1183,7 +1183,7 @@ OWNER_JOB_SPECS = {
     "antiraid_lock": set(), "antiraid_unlock": set(), "antiraid_refresh": set(),
     "update_publish": {"title", "header", "body", "note", "dm"},
     "update_delete": {"id"},
-    "panel": {"kind", "channel_id", "description"},
+    "panel": {"kind", "channel_id"},
     "ticket_setup": {"category_id", "staff_role_id", "log_channel_id", "channel_id"},
     "greeting": {"guild_id", "kind", "channel_id", "message", "enabled"},
     "messagelog": {"guild_id", "channel_id", "enabled"},
