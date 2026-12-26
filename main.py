@@ -44,7 +44,7 @@ bot = commands.Bot(
 async def setup_hook():
     try:
         # features must load first: commands.py imports helpers from it
-        for ext in ("cogs.features", "cogs.commands"):
+        for ext in ("cogs.features", "cogs.commands", "cogs.guard"):
             if ext not in bot.extensions:
                 await bot.load_extension(ext)
                 print(f"[Setup Hook] Loaded extension: {ext}")

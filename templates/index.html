@@ -1240,6 +1240,18 @@ body.tos-locked { overflow: hidden; }
 .td-chk input { width:auto; flex:none; }
 .td-hint { font-size:0.75rem; color:var(--text-sub); margin-top:4px; line-height:1.4; }
 .td-warn { font-size:0.78rem; color:var(--accent-gold, #d9b45a); margin-top:8px; }
+.am-rule { border:1px solid var(--card-border); border-radius:14px; padding:12px; margin:0 0 10px; display:flex; flex-direction:column; gap:8px; }
+.am-rule .td-chk { margin:2px 0; }
+.am-head { display:flex; gap:8px; align-items:center; }
+.am-head select { flex:1; min-width:0; }
+.am-head .btn-glass { flex:0 0 auto; white-space:nowrap; }
+.am-kinds { display:flex; flex-wrap:wrap; gap:4px 16px; }
+.am-kinds .td-chk { margin:2px 0; }
+.am-nums { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.am-nums label { font-size:0.78rem; color:var(--text-sub); display:flex; flex-direction:column; gap:4px; }
+.am-now { font-size:0.76rem; color:var(--text-sub); }
+.am-rule details summary { cursor:pointer; font-size:0.82rem; padding:4px 0; }
+@media (max-width:420px) { .am-nums { grid-template-columns:1fr; } .am-head { flex-wrap:wrap; } }
 .td-tabs { display:flex; gap:8px; margin:0 0 14px; flex-wrap:wrap; }
 .td-tab { width:auto !important; padding:10px 16px !important; }
 .td-tab.on { outline: 2px solid var(--accent-purple); outline-offset: 2px; }
@@ -1268,7 +1280,7 @@ body.tos-locked { overflow: hidden; }
 <div class="td-msg" id="td-msg" role="status"></div>
 </div>
 
-<div class="td-tabs" id="td-tabs" style="display:none;"><button type="button" class="btn-glass btn-secondary-link td-tab on" data-tab="tickets" onclick="tdTab('tickets')">Tickets</button><button type="button" class="btn-glass btn-secondary-link td-tab" data-tab="welcome" onclick="tdTab('welcome')">Welcome and roles</button></div>
+<div class="td-tabs" id="td-tabs" style="display:none;"><button type="button" class="btn-glass btn-secondary-link td-tab on" data-tab="tickets" onclick="tdTab('tickets')">Tickets</button><button type="button" class="btn-glass btn-secondary-link td-tab" data-tab="welcome" onclick="tdTab('welcome')">Welcome and roles</button><button type="button" class="btn-glass btn-secondary-link td-tab" data-tab="automod" onclick="tdTab('automod')">Auto mod</button></div>
 
 <div id="td-setup" style="display:none;">
 <div class="editor-card">
@@ -1307,6 +1319,25 @@ body.tos-locked { overflow: hidden; }
 
 <button class="btn-glass" id="td-apply-btn" onclick="tdApply()"><i class="fa-solid fa-ticket"></i> Set up tickets</button>
 <div class="td-msg" id="td-apply-msg" role="status"></div>
+</div>
+
+<div id="td-am" style="display:none;">
+<div class="editor-card">
+<div class="label-heading">Media-only channels</div>
+<div class="td-hint" style="margin:0 0 8px;">In these channels, messages without the media you allow are removed at once. Administrators are never affected. You can set up as many channels as you like, each with its own rules.</div>
+<div id="td-am-media"></div>
+<button type="button" class="btn-glass btn-secondary-link" onclick="amAdd('media')"><i class="fa-solid fa-plus"></i> Add a media-only channel</button>
+<div class="td-hint" id="td-am-mwarn" style="display:none;margin-top:8px;"></div>
+</div>
+<div class="editor-card">
+<div class="label-heading">Smart slowmode</div>
+<div class="td-hint" style="margin:0 0 8px;">The slowmode follows how fast the chat moves. It goes up at once when the chat floods, and comes down after the chat has been calm for a minute. The bot changes a channel at most twice every 10 minutes, which is Discord's limit. If you turn it off for a channel, the old slowmode comes back.</div>
+<div id="td-am-slow"></div>
+<button type="button" class="btn-glass btn-secondary-link" onclick="amAdd('slow')"><i class="fa-solid fa-plus"></i> Add a channel</button>
+<div class="td-hint" id="td-am-swarn" style="display:none;margin-top:8px;"></div>
+</div>
+<button class="btn-glass" id="td-am-btn" onclick="tdSaveAm()"><i class="fa-solid fa-floppy-disk"></i> Save auto mod</button>
+<div class="td-msg" id="td-am-msg" role="status"></div>
 </div>
 
 <div id="td-wr" style="display:none;">
@@ -2733,6 +2764,7 @@ function tdRender() {
     if (!s.bot.manage_roles) warn.push('Give the bot the Manage Roles permission if you want it to create the staff role.');
     const w = document.getElementById('td-botwarn'); w.textContent = warn.join(' '); w.style.display = warn.length ? '' : 'none';
     tdRenderWr();
+    amLoad();
     tdTab(TD.tab || 'tickets');
     document.getElementById('td-panels').innerHTML = (c.panels || []).length
         ? '<div class="label-heading" style="margin-top:14px;">Panels already posted</div>' + c.panels.map(p => '<div>' + escapeHtml(p.title || 'Need help?') + ' in #' + escapeHtml(((s.channels.find(x => x.id === p.channel_id) || {}).name) || 'deleted channel') + '</div>').join('') : '';
@@ -2744,6 +2776,7 @@ async function tdScan(forced) {
     TD.busy = true; TD.gid = gid;
     document.getElementById('td-setup').style.display = 'none';
     document.getElementById('td-wr').style.display = 'none';
+    document.getElementById('td-am').style.display = 'none';
     document.getElementById('td-tabs').style.display = 'none';
     document.getElementById('td-scan-btn').disabled = true;
     tdMsg('Scanning the server...');
@@ -2794,6 +2827,7 @@ function tdTab(name) {
     TD.tab = name;
     document.getElementById('td-setup').style.display = name === 'tickets' && TD.scan ? '' : 'none';
     document.getElementById('td-wr').style.display = name === 'welcome' && TD.scan ? '' : 'none';
+    document.getElementById('td-am').style.display = name === 'automod' && TD.scan ? '' : 'none';
     document.querySelectorAll('#td-tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
 }
 function tdRoleRows(cls, extras, selected) {
@@ -2836,6 +2870,108 @@ function tdRenderWr() {
             '<label class="td-chk"><input type="checkbox" class="td-rp-del" value="' + escapeHtml(p.id) + '"> ' + escapeHtml(p.title || (p.mode === 'verify' ? 'Verify' : 'Pick your roles')) + ' (' + (p.mode === 'verify' ? 'verify button' : (p.roles || []).length + ' roles') +
             ') in #' + escapeHtml(((s.channels.find(x => x.id === p.channel_id) || {}).name) || 'deleted channel') + '</label>').join('') : '';
     tdWrSync();
+}
+
+// ---------- Server tab: Auto mod (media-only channels and smart slowmode) ----------
+const AM = {media: [], slow: [], kinds: [], steps: []};
+function amStepName(sec) {
+    sec = Number(sec);
+    if (sec === 0) return 'Off';
+    if (sec < 60) return sec + ' seconds';
+    if (sec < 3600) return (sec / 60) + (sec === 60 ? ' minute' : ' minutes');
+    return (sec / 3600) + (sec === 3600 ? ' hour' : ' hours');
+}
+function amLoad() {
+    const a = (TD.scan.server || {}).automod || {};
+    AM.kinds = a.kinds || []; AM.steps = a.steps || [0, 5, 10, 30, 60, 120, 300];
+    AM.media = (a.mediaonly || []).map(r => Object.assign({}, r)); AM.slow = (a.slowmode || []).map(r => Object.assign({}, r));
+    AM.bot = a.bot || {};
+    amRender();
+}
+function amChannelSelect(cls, selected) {
+    const s = TD.scan, known = s.channels.some(c => c.id === selected);
+    return '<select class="form-control ' + cls + '" aria-label="Channel">' + (selected && !known ? '<option value="' + escapeHtml(selected) + '" selected>(deleted channel)</option>' : (selected ? '' : '<option value="" selected disabled>Choose a channel</option>')) +
+        s.channels.map(c => '<option value="' + escapeHtml(c.id) + '"' + (c.id === selected ? ' selected' : '') + '>#' + escapeHtml(c.name) + (c.category_id ? ' (' + escapeHtml((s.categories.find(x => x.id === c.category_id) || {}).name || '') + ')' : '') + '</option>').join('') + '</select>';
+}
+function amChk(cls, checked, text) { return '<label class="td-chk"><input type="checkbox" class="' + cls + '"' + (checked ? ' checked' : '') + '> ' + text + '</label>'; }
+function amRender() {
+    const roles = TD.scan.roles.filter(r => r.id !== TD.scan.guild.id);
+    document.getElementById('td-am-media').innerHTML = AM.media.length ? AM.media.map((r, i) => '<div class="am-rule" data-am="media" data-i="' + i + '"><div class="am-head">' + amChannelSelect('am-ch', r.channel_id) +
+        '<button type="button" class="btn-glass btn-secondary-link own-small" onclick="amRemove(\'media\',' + i + ')">Remove</button></div>' +
+        amChk('am-on', r.enabled !== false, 'On') +
+        '<div class="am-kinds">' + AM.kinds.map(k => '<label class="td-chk"><input type="checkbox" class="am-kind" value="' + escapeHtml(k.id) + '"' + (r.kinds.includes(k.id) ? ' checked' : '') + '> ' + escapeHtml(k.name) + '</label>').join('') + '</div>' +
+        amChk('am-cap', r.caption !== false, 'Allow text together with the media') + amChk('am-note', r.notice !== false, 'Tell people why their message was removed (the note disappears after a few seconds)') +
+        amChk('am-mods', r.exempt_mods !== false, 'People with Manage Messages can post anything') +
+        '<details><summary>Roles that can post anything (' + (r.exempt_roles || []).length + ')</summary><div class="td-roles">' + (roles.map(ro => '<div class="td-role"><label><input type="checkbox" class="am-role" value="' + escapeHtml(ro.id) + '"' + ((r.exempt_roles || []).includes(ro.id) ? ' checked' : '') + '> @' + escapeHtml(ro.name) + '</label></div>').join('') || '<div class="td-hint">No roles yet.</div>') + '</div></details></div>').join('')
+        : '<div class="td-hint" style="margin-bottom:8px;">No media-only channels yet.</div>';
+    const steps = AM.steps.map(Number);
+    const stepSel = (cls, v) => '<select class="form-control ' + cls + '">' + steps.map(x => '<option value="' + x + '"' + (x === Number(v) ? ' selected' : '') + '>' + amStepName(x) + '</option>').join('') + '</select>';
+    document.getElementById('td-am-slow').innerHTML = AM.slow.length ? AM.slow.map((r, i) => '<div class="am-rule" data-am="slow" data-i="' + i + '"><div class="am-head">' + amChannelSelect('am-ch', r.channel_id) +
+        '<button type="button" class="btn-glass btn-secondary-link own-small" onclick="amRemove(\'slow\',' + i + ')">Remove</button></div>' + amChk('am-on', r.enabled !== false, 'On') +
+        '<div class="am-nums"><label>Slowmode when the chat is calm' + stepSel('am-min', r.min) + '</label><label>Slowmode when the chat is flooded' + stepSel('am-max', r.max) + '</label>' +
+        '<label>Calm: up to this many messages a minute<input type="number" class="form-control am-low" min="1" max="600" value="' + Number(r.low) + '"></label>' +
+        '<label>Flooded: this many messages a minute or more<input type="number" class="form-control am-high" min="2" max="1200" value="' + Number(r.high) + '"></label></div>' +
+        (r.current !== undefined ? '<div class="am-now">Slowmode right now: ' + amStepName(r.current) + '. Before smart slowmode it was ' + amStepName(r.orig || 0) + '.</div>' : '') + '</div>').join('')
+        : '<div class="td-hint" style="margin-bottom:8px;">No channels yet.</div>';
+    const bot = AM.bot || {};
+    const mw = document.getElementById('td-am-mwarn'), sw = document.getElementById('td-am-swarn');
+    mw.textContent = 'Give the bot the Manage Messages permission, or it cannot remove messages.'; mw.style.display = bot.manage_messages === false ? '' : 'none';
+    sw.textContent = 'Give the bot the Manage Channels permission, or it cannot change the slowmode.'; sw.style.display = bot.manage_channels === false ? '' : 'none';
+}
+function amSync() {
+    document.querySelectorAll('#td-am-media .am-rule').forEach(el => {
+        const r = AM.media[+el.dataset.i]; if (!r) return;
+        r.channel_id = el.querySelector('.am-ch').value; r.enabled = el.querySelector('.am-on').checked;
+        r.kinds = [...el.querySelectorAll('.am-kind:checked')].map(c => c.value);
+        r.caption = el.querySelector('.am-cap').checked; r.notice = el.querySelector('.am-note').checked; r.exempt_mods = el.querySelector('.am-mods').checked;
+        r.exempt_roles = [...el.querySelectorAll('.am-role:checked')].map(c => c.value);
+    });
+    document.querySelectorAll('#td-am-slow .am-rule').forEach(el => {
+        const r = AM.slow[+el.dataset.i]; if (!r) return;
+        r.channel_id = el.querySelector('.am-ch').value; r.enabled = el.querySelector('.am-on').checked;
+        r.min = +el.querySelector('.am-min').value; r.max = +el.querySelector('.am-max').value;
+        r.low = parseInt(el.querySelector('.am-low').value, 10) || 0; r.high = parseInt(el.querySelector('.am-high').value, 10) || 0;
+    });
+}
+function amAdd(kind) {
+    amSync();
+    if (kind === 'media') { if (AM.media.length >= 25) { tdMsg('You can have up to 25 media-only channels.', 'err', 'td-am-msg'); return; } AM.media.push({channel_id: '', kinds: ['image', 'video'], caption: true, notice: true, exempt_mods: true, exempt_roles: [], enabled: true}); }
+    else { if (AM.slow.length >= 25) { tdMsg('You can have up to 25 smart slowmode channels.', 'err', 'td-am-msg'); return; } AM.slow.push({channel_id: '', min: 0, max: 60, low: 8, high: 40, enabled: true}); }
+    amRender();
+}
+function amRemove(kind, i) { amSync(); (kind === 'media' ? AM.media : AM.slow).splice(i, 1); amRender(); }
+function amCheck() {
+    for (const [name, list] of [['media-only', AM.media], ['smart slowmode', AM.slow]]) {
+        const seen = new Set();
+        for (const r of list) {
+            if (!r.channel_id) return 'Choose a channel for every ' + name + ' rule, or remove the empty one.';
+            if (seen.has(r.channel_id)) return 'Each channel can only have one ' + name + ' rule.';
+            seen.add(r.channel_id);
+        }
+    }
+    if (AM.media.some(r => !r.kinds.length)) return 'Tick at least one kind of media for every media-only channel.';
+    for (const r of AM.slow) {
+        if (r.high <= r.low) return 'In smart slowmode, the flooded speed must be higher than the calm speed.';
+        if (r.max < r.min) return 'In smart slowmode, the flooded slowmode cannot be lower than the calm one.';
+        if (r.low < 1 || r.low > 600 || r.high > 1200) return 'Check the messages-a-minute numbers.';
+    }
+    return '';
+}
+async function tdSaveAm() {
+    if (TD.busy || !TD.scan) return;
+    amSync();
+    const bad = amCheck(); if (bad) { tdMsg(bad, 'err', 'td-am-msg'); return; }
+    const body = {guild_id: TD.gid, automod: {mediaonly: AM.media.map(r => ({channel_id: r.channel_id, kinds: r.kinds, caption: r.caption, notice: r.notice, exempt_mods: r.exempt_mods, exempt_roles: r.exempt_roles, enabled: r.enabled})),
+        slowmode: AM.slow.map(r => ({channel_id: r.channel_id, min: r.min, max: r.max, low: r.low, high: r.high, enabled: r.enabled}))}};
+    TD.busy = true; const btn = document.getElementById('td-am-btn'); btn.disabled = true;
+    tdMsg('Saving...', '', 'td-am-msg');
+    try {
+        const q = await tdJson('/api/ticketdash/server', body);
+        if (!q.ok) { tdMsg(q.j.relogin ? {html: escapeHtml(q.j.error) + ' <a href="/login?to=tickets">Sign in again</a>'} : (q.j.error || 'Could not save.'), 'err', 'td-am-msg'); return; }
+        const job = await tdWait(q.j.id);
+        if (job.status === 'done') { TD.busy = false; TD.tab = 'automod'; await tdScan(TD.gid); tdMsg(job.result, 'ok', 'td-am-msg'); }
+        else tdMsg(job.result || 'Saving failed.', 'err', 'td-am-msg');
+    } finally { TD.busy = false; btn.disabled = false; }
 }
 async function tdSaveWr() {
     if (TD.busy || !TD.scan) return;

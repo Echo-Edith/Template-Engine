@@ -1556,6 +1556,20 @@ def api_ticketdash_server():
                            "mode": "verify" if pn.get("mode") == "verify" else "toggle", "channel": chan, "roles": roles}
     dele = data.get("delete_panels") if isinstance(data.get("delete_panels"), list) else []
     params["delete_panels"] = [d for d in dele[:15] if isinstance(d, str) and re.fullmatch(r"[a-z0-9]{4,12}", d)]
+    am = data.get("automod") if isinstance(data.get("automod"), dict) else None
+    if am is not None:
+        import guard_rules
+        auto = {}
+        if isinstance(am.get("mediaonly"), list):
+            auto["mediaonly"] = guard_rules.clean_media_rules(am["mediaonly"])
+            if am["mediaonly"] and not auto["mediaonly"]:
+                return jsonify({"success": False, "error": "The media-only settings are not valid."}), 400
+        if isinstance(am.get("slowmode"), list):
+            auto["slowmode"] = guard_rules.clean_slow_rules(am["slowmode"])
+            if am["slowmode"] and not auto["slowmode"]:
+                return jsonify({"success": False, "error": "The slowmode settings are not valid. The flooded speed must be higher than the calm speed."}), 400
+        if auto:
+            params["automod"] = auto
     return _dash_queue(uid, "server_apply", params)
 
 

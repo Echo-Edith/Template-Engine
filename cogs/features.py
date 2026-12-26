@@ -4972,6 +4972,11 @@ def _dash_server_view(guild: discord.Guild) -> dict:
     for pid, pn in (cfg.get("role_panels") or {}).items():
         out["panels"].append({"id": pid, "title": pn.get("title", ""), "mode": pn.get("mode", "toggle"), "channel_id": str(pn.get("channel_id") or ""),
                               "roles": [{"id": str(r["id"]), "label": r.get("label", "")} for r in pn.get("roles", [])]})
+    try:
+        from cogs import guard
+        out["automod"] = guard.dash_view(guild)
+    except Exception as e:
+        print(f"[Dashboard Auto Mod View Error] {e}")
     return out
 
 
@@ -5098,6 +5103,11 @@ async def _dash_server_apply(bot, p: dict, by: str) -> str:
             panel["message_id"] = msg.id
             panels[pid] = panel
             done.append(f"posted the {'verify button' if panel['mode'] == 'verify' else 'role buttons'} in #{ch.name}")
+
+        # 4. auto mod: media-only channels and smart slowmode (each list replaces the old one)
+        if isinstance(p.get("automod"), dict):
+            from cogs import guard
+            done += await guard.dash_apply(guild, p["automod"], why)
     except discord.Forbidden:
         save_guild_config(guild.id)
         raise ValueError("Discord refused. Check my role is high enough and has Manage Channels. Done so far: " + ("; ".join(done) or "nothing"))
