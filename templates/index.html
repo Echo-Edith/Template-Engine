@@ -1425,6 +1425,11 @@ body.tos-locked { overflow: hidden; }
 .own-row { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; align-items:center; }
 .own-row > * { flex:1 1 140px; min-width:0; }
 .own-row > .own-small { flex:0 1 auto; }
+/* Date and time boxes: iPhone Safari gives them a fixed intrinsic width, so they stick out of the card unless they are told to shrink */
+.own-row > label { min-width: 0; max-width: 100%; }
+input[type="datetime-local"], input[type="date"], input[type="time"] { display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; -webkit-appearance: none; appearance: none; min-height: 46px; }
+input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value { text-align: left; min-width: 0; }
+@media (max-width: 560px) { .own-row > label.grow { flex: 1 1 100%; } }
 .own-toast { position:fixed; left:50%; bottom:18px; transform:translate(-50%, 24px); width:min(calc(100vw - 24px), 520px); z-index:9999;
   display:flex; gap:12px; align-items:flex-start; padding:12px 14px 12px 12px; background:var(--panel-bg); color:var(--text-title);
   border:2px solid var(--panel-border); border-left:8px solid var(--toast-c, var(--accent-purple)); box-shadow:5px 5px 0 rgba(0,0,0,.4);
