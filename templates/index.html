@@ -1059,6 +1059,11 @@ body.tos-locked { overflow: hidden; }
 .wn-md a { color: var(--accent-violet); text-decoration: underline; text-underline-offset: 2px; }
 .wn-md small { color: var(--text-sub); font-size: 0.78rem; }
 .wn-md .wn-emoji { width: 1.25em; height: 1.25em; vertical-align: -0.25em; }
+.wn-it-title { margin: 2px 0 2px; font-size: 1.2rem; font-weight: 800; letter-spacing: -0.01em; color: var(--text-main); line-height: 1.25; overflow-wrap: anywhere; }
+.wn-it-header { margin: 0 0 10px; font-size: 0.95rem; font-weight: 600; color: var(--text-sub); line-height: 1.4; overflow-wrap: anywhere; }
+.wn-it-note { margin: 10px 0 0; font-size: 0.75rem; line-height: 1.45; color: var(--text-sub); opacity: 0.85; overflow-wrap: anywhere; }
+.up-preview { margin-top: 12px; padding: 4px 16px; border: 1px solid var(--glass-inner-border); border-radius: 14px; background: var(--glass-inner-bg); }
+.up-preview[hidden] { display: none; }
 .wn-foot { padding: 12px 24px 18px; border-top: 1px solid var(--glass-inner-border); flex: none; }
 .wn-foot .btn-glass { width: 100%; }
 .wn-dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent-purple); vertical-align: middle; box-shadow: 0 0 8px var(--accent-purple-glow); }
@@ -1469,6 +1474,7 @@ body.tos-locked { overflow: hidden; }
 <button class="btn-glass on" data-tab="overview">Overview</button>
 <button class="btn-glass btn-secondary-link" data-tab="health">Bot health</button>
 <button class="btn-glass btn-secondary-link" data-tab="antiraid">Anti-raid</button>
+<button class="btn-glass btn-secondary-link" data-tab="updates">Updates</button>
 <button class="btn-glass btn-secondary-link" data-tab="panels">Panels</button>
 <button class="btn-glass btn-secondary-link" data-tab="codes">Codes</button>
 <button class="btn-glass btn-secondary-link" data-tab="servers">Servers</button>
@@ -1596,6 +1602,24 @@ body.tos-locked { overflow: hidden; }
 <div class="editor-card"><div class="label-heading">Name colors</div><div id="shop-colors"></div></div>
 </div>
 
+<div class="own-sec" id="own-updates">
+<div class="editor-card">
+<div class="label-heading">Publish an update</div>
+<p class="own-note" style="margin-top:0;">This fills the <b>What's new?</b> pop-up on the website. You can also send it as a DM to the people who use the website.</p>
+<label class="own-note">Title<input class="form-control" id="up-title" maxlength="100" placeholder="Tickets 2.0 is here"></label>
+<label class="own-note">Header<input class="form-control" id="up-header" maxlength="150" placeholder="A short line under the title (optional)"></label>
+<label class="own-note">The update<textarea class="form-control" id="up-body" rows="7" maxlength="1400" placeholder="- New: ...&#10;- Fixed: ..."></textarea></label>
+<label class="own-note">Note<input class="form-control" id="up-note" maxlength="250" placeholder="Small print at the bottom (optional)"></label>
+<p class="own-note" style="margin:4px 0 8px;">Formatting: <code># Heading</code>, <code>- bullet</code>, <code>**bold**</code>, <code>*italic*</code>, <code>__underline__</code>, <code>`code`</code>. The note is shown small, and in the DM it starts with <code>-#</code>.</p>
+<label class="td-chk"><input type="checkbox" id="up-dm" checked> Also send it as a DM to <b id="up-count">...</b> people</label>
+<div class="own-row" style="margin-top:10px;"><button class="btn-glass" id="up-pub" onclick="upPublish()"><i class="fa-solid fa-paper-plane"></i> Publish</button><button class="btn-glass btn-secondary-link" onclick="upPreview()">Preview</button></div>
+<div id="up-preview" class="wn-md up-preview" hidden></div>
+</div>
+<div class="editor-card">
+<div class="label-heading">Published updates</div>
+<div id="up-list" class="own-note">Loading...</div>
+</div>
+</div>
 <div class="own-sec" id="own-antiraid">
 <div class="editor-card">
 <div class="label-heading">Anti-raid</div>
@@ -3180,19 +3204,24 @@ async function wnLoad() {
     try { const r = await fetch('/api/updates'); if (r.ok) { const j = await r.json(); WN.items = Array.isArray(j.updates) ? j.updates : []; } } catch (e) {}
     WN.loaded = true; return WN.items;
 }
-function wnSeenId() { try { return (localStorage.getItem('te_wn_seen') || '').split(':')[0]; } catch (e) { return ''; } }
-function wnNewer(id, seen) { try { return !seen || BigInt(id) > BigInt(seen); } catch (e) { return id !== seen; } }
-function wnHasNew() { const it = WN.items[0]; if (!it) return false; let stamp = ''; try { stamp = localStorage.getItem('te_wn_seen') || ''; } catch (e) {} return stamp !== it.id + ':' + it.edited; }
-function wnMark() { const it = WN.items[0]; try { localStorage.setItem('te_wn_seen', it ? it.id + ':' + it.edited : ''); } catch (e) {} const d = document.getElementById('wn-dot'); if (d) d.hidden = true; }
+function wnSeenAt() { try { const v = parseFloat(localStorage.getItem('te_wn_seen2') || '0'); return isFinite(v) && v < Date.now() / 1000 + 86400 ? v : 0; } catch (e) { return 0; } }
+function wnHasNew() { const it = WN.items[0]; return !!it && it.at > wnSeenAt(); }
+function wnMark() { const it = WN.items[0]; try { if (it) localStorage.setItem('te_wn_seen2', String(it.at)); } catch (e) {} const d = document.getElementById('wn-dot'); if (d) d.hidden = true; }
+function wnItem(it, isNew) {
+    const wrap = document.createElement('article'); wrap.className = 'wn-item';
+    const d = document.createElement('span'); d.className = 'wn-date' + (isNew ? ' is-new' : '');
+    d.textContent = (isNew ? 'New, ' : '') + new Date(it.at * 1000).toLocaleDateString([], {year: 'numeric', month: 'short', day: 'numeric'});
+    const t = document.createElement('h3'); t.className = 'wn-it-title'; wnInline(it.title || '', t);
+    wrap.append(d, t);
+    if (it.header) { const h = document.createElement('p'); h.className = 'wn-it-header'; wnInline(it.header, h); wrap.appendChild(h); }
+    wrap.appendChild(wnRender(it.body || ''));
+    if (it.note) { const n = document.createElement('p'); n.className = 'wn-it-note'; n.textContent = it.note; wrap.appendChild(n); }
+    return wrap;
+}
 async function wnOpen(manual) {
     const items = await wnLoad(); if (!items.length) return;
-    const body = document.getElementById('wn-body'), seen = wnSeenId(); body.textContent = '';
-    items.forEach(it => {
-        const wrap = document.createElement('div'); wrap.className = 'wn-item';
-        const d = document.createElement('span'), isNew = wnNewer(it.id, seen); d.className = 'wn-date' + (isNew ? ' is-new' : '');
-        d.textContent = (isNew ? 'New, ' : '') + new Date(it.at * 1000).toLocaleDateString([], {year: 'numeric', month: 'short', day: 'numeric'}) + (it.edited ? ' (edited)' : '');
-        wrap.append(d, wnRender(it.text)); body.appendChild(wrap);
-    });
+    const body = document.getElementById('wn-body'), seen = wnSeenAt(); body.textContent = '';
+    items.forEach((it, i) => body.appendChild(wnItem(it, it.at > seen && (seen > 0 || i === 0))));
     WN.prev = document.activeElement; document.getElementById('wn-modal').style.display = 'flex'; body.scrollTop = 0; document.getElementById('wn-ok').focus();
 }
 function wnClose() { document.getElementById('wn-modal').style.display = 'none'; wnMark(); try { WN.prev && WN.prev.focus && WN.prev.focus(); } catch (e) {} }
@@ -3981,6 +4010,53 @@ async function arSave() {
         auto_unlock_minutes: isNaN(num('ar-au')) ? 0 : num('ar-au'), alert_channel_id: document.getElementById('ar-ch').value, alert_role_id: document.getElementById('ar-role').value, skip}, () => arLoad(true));
 }
 document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#own-antiraid')) AR.dirty = true; });
+const UP = {recipients: 0, timer: null};
+function upFields() { const v = id => document.getElementById(id).value.trim(); return {title: v('up-title'), header: v('up-header'), body: document.getElementById('up-body').value.trim(), note: v('up-note')}; }
+function upPreview() {
+    const box = document.getElementById('up-preview'), f = upFields();
+    if (!f.title && !f.body) { box.hidden = true; return; }
+    box.textContent = ''; box.hidden = false;
+    box.appendChild(wnItem(Object.assign({at: Date.now() / 1000}, f), true));
+}
+function upStateText(dm) {
+    if (!dm || dm.state === 'off') return 'No DMs sent';
+    if (dm.state === 'sending') return `Sending DMs: ${dm.sent} of ${dm.total}`;
+    if (dm.state === 'interrupted') return `DMs stopped early: ${dm.sent} sent of ${dm.total}`;
+    return `DMs sent: ${dm.sent} of ${dm.total}` + (dm.failed ? ` (${dm.failed} had DMs closed)` : '');
+}
+async function upLoad() {
+    clearTimeout(UP.timer);
+    const j = await ownApi('/api/owner/updates');
+    if (!j || !j.success) { document.getElementById('up-list').textContent = (j && j.error) || 'Could not load.'; return; }
+    UP.recipients = j.recipients || 0; document.getElementById('up-count').textContent = String(UP.recipients);
+    const box = document.getElementById('up-list'); box.textContent = '';
+    if (!j.updates.length) { box.textContent = 'Nothing published yet. Write one above.'; return; }
+    let busy = false;
+    j.updates.forEach(u => {
+        const row = document.createElement('div'); row.className = 'own-list-item';
+        const info = document.createElement('div'); info.style.minWidth = '0'; info.style.flex = '1 1 auto';
+        const t = document.createElement('div'); t.style.fontWeight = '700'; t.textContent = u.title;
+        const m = document.createElement('div'); m.className = 'own-note'; m.style.margin = '2px 0 0';
+        m.textContent = new Date(u.at * 1000).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}) + '. ' + upStateText(u.dm);
+        info.append(t, m);
+        const del = document.createElement('button'); del.className = 'btn-glass btn-secondary-link'; del.type = 'button'; del.style.cssText = 'flex:0 0 auto;white-space:nowrap;'; del.textContent = 'Delete';
+        del.onclick = () => { if (confirm('Remove "' + u.title + '" from the What\'s new pop-up? DMs already sent stay in people\'s inboxes.')) ownJob('update_delete', {id: u.id}, upLoad); };
+        row.append(info, del); box.appendChild(row);
+        if (u.dm && u.dm.state === 'sending') busy = true;
+    });
+    if (busy && document.getElementById('own-updates').classList.contains('on')) UP.timer = setTimeout(upLoad, 8000);
+}
+async function upPublish() {
+    const f = upFields(), dm = document.getElementById('up-dm').checked;
+    if (!f.title) { ownMsg('Write a title.', false); return; }
+    if (!f.body) { ownMsg('Write the update itself.', false); return; }
+    const ask = dm ? `Publish "${f.title}" and send it as a DM to ${UP.recipients} people? This cannot be taken back.` : `Publish "${f.title}" on the website only? Nobody gets a DM.`;
+    if (!confirm(ask)) return;
+    await ownJob('update_publish', Object.assign({dm}, f), () => {
+        ['up-title', 'up-header', 'up-body', 'up-note'].forEach(id => { document.getElementById(id).value = ''; });
+        document.getElementById('up-preview').hidden = true; WN.loaded = false; upLoad();
+    });
+}
 async function ownJob(type, params, after) {
     ownMsg('Sending to the bot...', true, true);
     const j = await ownApi('/api/owner/job', {type, params});
@@ -4336,6 +4412,7 @@ function ownTab(name) {
     if (name === 'rebrand') rbLoad();
     if (name === 'rules') rulesLoad();
     if (name === 'antiraid') arLoad();
+    if (name === 'updates') upLoad();
     if (name === 'overview') ownHeistLoad();
     clearInterval(SEC.timer); clearInterval(HEALTH.timer);
     if (name === 'health') { healthLoad(false); HEALTH.timer = setInterval(() => { if (!document.hidden) healthLoad(true); }, 15000); }

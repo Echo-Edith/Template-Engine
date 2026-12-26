@@ -1,6 +1,7 @@
 import os
 import re
 import time
+import uuid
 import hashlib
 import platform
 from collections import deque
@@ -5137,6 +5138,16 @@ async def run_owner_job(bot, job: dict) -> str:
         return await _dash_apply(bot, p, by)
     if t == "server_apply":
         return await _dash_server_apply(bot, p, by)
+    if t == "update_publish":
+        return await publish_update(bot, p, by)
+    if t == "update_delete":
+        uid = str(p.get("id") or "")[:40]
+        if not uid or db_updates is None:
+            raise ValueError("Pick an update.")
+        res = await asyncio.to_thread(db_updates.delete_one, {"_id": uid})
+        if not res.deleted_count:
+            raise ValueError("That update was already removed.")
+        return "Removed from the What's new pop-up. DMs that were already sent stay in people's inboxes."
     if t.startswith("antiraid_"):
         cog = bot.get_cog("AntiRaidCog")
         if cog is None:
@@ -5649,38 +5660,114 @@ def _health_small(bot) -> dict:
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# "What's new?" pop-up on the website: the messages posted in the updates channel are copied to the database as they
-# are posted, so nothing has to ask Discord or the database over and over.
+# "What's new?" updates. The owner writes an update in the Owner Panel: it is saved for the website pop-up and can be sent as a DM
+# to the people who use the website. Nothing here polls: a publish writes one document, and a DM broadcast runs once in the background.
 # ---------------------------------------------------------------------------------------------------------------
-UPDATES_CHANNEL_ID = int(os.environ.get("UPDATES_CHANNEL_ID") or 1567477641861144618)
 UPDATES_KEEP = 20
+UPDATE_LIMITS = {"title": 100, "header": 150, "body": 1400, "note": 250}
+UPDATE_DM_MAX = 5000
+UPDATE_DM_GAP = 1.2           # seconds between two DMs, to stay well under Discord's limits
+UPDATE_DM = {"running": False}
 
 
-def update_doc(message) -> Optional[dict]:
-    """The saved form of one message of the updates channel, or None when it has no text."""
-    text = (message.clean_content or "").strip()[:4000]
-    if not text:
-        return None
-    edited = message.edited_at.timestamp() if getattr(message, "edited_at", None) else 0
-    return {"_id": str(message.id), "id": str(message.id), "at": message.created_at.timestamp(), "edited": edited, "text": text}
+def clean_update(p: dict) -> dict:
+    """The four parts of an update: title, header, the update itself and a small note. Title and update are required."""
+    out = {}
+    for key, limit in UPDATE_LIMITS.items():
+        text = str(p.get(key) or "").replace("\r", "").strip()
+        out[key] = (" ".join(text.split()) if key != "body" else text)[:limit]
+    if not out["title"]:
+        raise ValueError("Write a title.")
+    if not out["body"]:
+        raise ValueError("Write the update itself.")
+    return out
 
 
-def save_update(message) -> bool:
-    if db_updates is None:
-        return False
-    doc = update_doc(message)
+def update_dm_text(doc: dict) -> str:
+    """The DM, in Discord markdown: big title, header, the update, and the note in small text (-#)."""
+    parts = [f"# {doc['title']}"]
+    if doc.get("header"):
+        parts.append(f"## {doc['header']}")
+    parts.append(doc["body"])
+    if doc.get("note"):
+        parts.append("-# " + doc["note"].replace("\n", " "))
+    parts.append("-# You get this because you use the Template Engine website. Turn these DMs off with /updatedms.")
+    return "\n".join(parts)[:2000]
+
+
+def _update_recipients() -> List[str]:
+    if db_web_users is None:
+        return []
+    bans = list_web_bans()
+    ids = []
+    for d in db_web_users.find({"no_update_dms": {"$ne": True}}, {"_id": 1}).limit(UPDATE_DM_MAX + 200):
+        uid = str(d["_id"])
+        if uid.isdigit() and uid not in bans and not is_user_blacklisted(uid):
+            ids.append(uid)
+    return ids[:UPDATE_DM_MAX]
+
+
+async def _send_update_dms(bot, doc_id: str, text: str):
+    """Sends the DMs one by one in the background and keeps a small progress counter on the update."""
+    UPDATE_DM["running"] = True
+    sent = failed = 0
     try:
-        if doc is None:
-            db_updates.delete_one({"_id": str(message.id)})
-            return False
-        db_updates.replace_one({"_id": doc["_id"]}, doc, upsert=True)
-        old = list(db_updates.find({}, {"_id": 1}).sort("at", -1).skip(UPDATES_KEEP))
-        if old:
-            db_updates.delete_many({"_id": {"$in": [o["_id"] for o in old]}})
-        return True
+        ids = await asyncio.to_thread(_update_recipients)
+        total = len(ids)
+        db_updates.update_one({"_id": doc_id}, {"$set": {"dm": {"state": "sending", "total": total, "sent": 0, "failed": 0, "at": time.time()}}})
+        view = discord.ui.View()
+        view.add_item(discord.ui.Button(label="Open the website", style=discord.ButtonStyle.link, url=WEBSITE_URL))
+        for i, uid in enumerate(ids, 1):
+            if bot.is_closed():
+                break
+            try:
+                user = bot.get_user(int(uid)) or await bot.fetch_user(int(uid))
+                await user.send(text, view=view, allowed_mentions=discord.AllowedMentions.none())
+                sent += 1
+            except (discord.Forbidden, discord.NotFound):
+                failed += 1
+            except discord.HTTPException as e:
+                failed += 1
+                if e.status == 429:
+                    await asyncio.sleep(10)
+            except Exception as e:
+                failed += 1
+                print(f"[Update DM Error] {e!r}")
+            if i % 25 == 0:
+                await asyncio.to_thread(db_updates.update_one, {"_id": doc_id}, {"$set": {"dm.sent": sent, "dm.failed": failed}})
+            await asyncio.sleep(UPDATE_DM_GAP)
+        state = "done" if sent + failed == total else "interrupted"
+        await asyncio.to_thread(db_updates.update_one, {"_id": doc_id}, {"$set": {"dm": {"state": state, "total": total, "sent": sent, "failed": failed, "at": time.time()}}})
+        print(f"[Update DM] {state}: {sent} sent, {failed} could not be reached (of {total}).")
     except Exception as e:
-        print(f"[Updates Error] could not save an update: {e!r}")
-        return False
+        print(f"[Update DM Error] {e!r}")
+        try:
+            await asyncio.to_thread(db_updates.update_one, {"_id": doc_id}, {"$set": {"dm.state": "interrupted", "dm.sent": sent, "dm.failed": failed}})
+        except Exception:
+            pass
+    finally:
+        UPDATE_DM["running"] = False
+
+
+async def publish_update(bot, p: dict, by: str) -> str:
+    if db_updates is None:
+        raise ValueError("No database connection.")
+    want_dm = bool(p.get("dm"))
+    if want_dm and UPDATE_DM["running"]:
+        raise ValueError("The DMs of the last update are still being sent. Wait until they are done.")
+    u = clean_update(p)
+    doc_id = uuid.uuid4().hex[:12]
+    doc = dict(u, _id=doc_id, id=doc_id, at=time.time(), edited=0, by=str(by)[:30], dm={"state": "off", "total": 0, "sent": 0, "failed": 0, "at": 0})
+    await asyncio.to_thread(db_updates.insert_one, doc)
+    old = await asyncio.to_thread(lambda: list(db_updates.find({}, {"_id": 1}).sort("at", -1).skip(UPDATES_KEEP)))
+    if old:
+        await asyncio.to_thread(db_updates.delete_many, {"_id": {"$in": [o["_id"] for o in old]}})
+    if not want_dm:
+        return "Published on the website. Nobody was sent a DM."
+    count = await asyncio.to_thread(lambda: len(_update_recipients()))
+    asyncio.create_task(_send_update_dms(bot, doc_id, update_dm_text(doc)))
+    mins = max(1, round(count * UPDATE_DM_GAP / 60))
+    return f"Published on the website. Sending the DM to {count} people in the background, this takes about {mins} minute(s). Watch the progress in the list below."
 
 
 def publish_owner_data(bot, force: bool = False):
@@ -5754,53 +5841,17 @@ class FeaturesCog(commands.Cog):
         load_runtime_state()
         self.scheduler_loop.start()
         self.owner_jobs_loop.start()
-        self._updates_task = asyncio.create_task(self._updates_backfill())
+        asyncio.create_task(self._updates_dm_cleanup())
 
-    async def _updates_backfill(self):
-        """Once at start: copy the latest messages of the updates channel, in case some were posted while the bot was off."""
+    async def _updates_dm_cleanup(self):
+        """A broadcast that was running when the bot stopped cannot continue, so it is marked as interrupted."""
         try:
-            await self.bot.wait_until_ready()
-            if db_updates is None:
-                return
-            ch = self.bot.get_channel(UPDATES_CHANNEL_ID) or await self.bot.fetch_channel(UPDATES_CHANNEL_ID)
-            n = 0
-            async for m in ch.history(limit=15):
-                if await asyncio.to_thread(save_update, m):
-                    n += 1
-            print(f"[Updates] copied {n} message(s) from the updates channel")
+            if db_updates is not None:
+                await asyncio.to_thread(db_updates.update_many, {"dm.state": "sending"}, {"$set": {"dm.state": "interrupted"}})
         except Exception as e:
-            print(f"[Updates Error] could not read the updates channel (does the bot have access?): {e!r}")
-
-    @commands.Cog.listener("on_message")
-    async def updates_on_message(self, message: discord.Message):
-        if message.channel.id == UPDATES_CHANNEL_ID and db_updates is not None:
-            await asyncio.to_thread(save_update, message)
-
-    @commands.Cog.listener("on_raw_message_edit")
-    async def updates_on_edit(self, payload: discord.RawMessageUpdateEvent):
-        if payload.channel_id != UPDATES_CHANNEL_ID or db_updates is None:
-            return
-        try:
-            ch = self.bot.get_channel(payload.channel_id) or await self.bot.fetch_channel(payload.channel_id)
-            await asyncio.to_thread(save_update, await ch.fetch_message(payload.message_id))
-        except Exception as e:
-            print(f"[Updates Error] could not refresh an edited update: {e!r}")
-
-    @commands.Cog.listener("on_raw_message_delete")
-    async def updates_on_delete(self, payload: discord.RawMessageDeleteEvent):
-        if payload.channel_id == UPDATES_CHANNEL_ID and db_updates is not None:
-            await asyncio.to_thread(db_updates.delete_one, {"_id": str(payload.message_id)})
-
-    @commands.Cog.listener("on_raw_bulk_message_delete")
-    async def updates_on_bulk_delete(self, payload: discord.RawBulkMessageDeleteEvent):
-        if payload.channel_id == UPDATES_CHANNEL_ID and db_updates is not None:
-            await asyncio.to_thread(db_updates.delete_many, {"_id": {"$in": [str(i) for i in payload.message_ids]}})
+            print(f"[Updates Error] {e!r}")
 
     async def cog_unload(self):
-        try:
-            self._updates_task.cancel()
-        except Exception:
-            pass
         self.scheduler_loop.cancel()
         self.owner_jobs_loop.cancel()
 

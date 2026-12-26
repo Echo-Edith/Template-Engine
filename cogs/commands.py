@@ -181,7 +181,7 @@ STAFF_COMMANDS = {"staff", "premiums"}  # only HARDCODED_STAFF may run these
 
 PUBLIC_COMMANDS = {
     "points", "leaderboard", "roblox", "gameinfo", "timestamp", "remind",
-    "afk", "info", "redeem", "promo", "shop", "daily", "settings",
+    "afk", "info", "redeem", "promo", "shop", "daily", "settings", "updatedms",
 }
 ADMIN_COMMANDS = {
     "groupcheck", "nick", "role", "send", "mod", "channel", "cases", "giveaway", "greeting", "messagelog", "backup", "ticket", "tickettype", "autorole", "rolepanel",
@@ -3391,6 +3391,29 @@ class CommandsCog(commands.Cog):
         if not saved:
             embed.add_field(name="Warning", value="It could not be saved to the database, so it may be lost when the bot restarts.", inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @app_commands.command(name="updatedms", description="Turn the DMs about new Template Engine updates on or off for yourself.")
+    @app_commands.describe(setting="On to get update DMs, Off to stop them.")
+    @app_commands.choices(setting=[app_commands.Choice(name="On", value="on"), app_commands.Choice(name="Off", value="off")])
+    async def update_dms_cmd(self, interaction: discord.Interaction, setting: app_commands.Choice[str]):
+        import cogs.features as F
+        if F.db_web_users is None:
+            return await interaction.response.send_message(embed=embed_err("Not Available", "The database is not connected right now."), ephemeral=True)
+        off = setting.value == "off"
+        uid = str(interaction.user.id)
+        try:
+            if off:
+                res = await asyncio.to_thread(F.db_web_users.update_one, {"_id": uid}, {"$set": {"no_update_dms": True}})
+                if not res.matched_count:
+                    return await interaction.response.send_message(embed=embed_ok("No DMs For You", "You haven't signed in to the website, so you aren't on the list and won't get update DMs. If you sign in later, run this again."), ephemeral=True)
+            else:
+                await asyncio.to_thread(F.db_web_users.update_one, {"_id": uid}, {"$unset": {"no_update_dms": ""}})
+        except Exception as e:
+            print(f"[Update DMs Error] {e!r}")
+            return await interaction.response.send_message(embed=embed_err("Could Not Save", "Try again in a moment."), ephemeral=True)
+        if not off and not await asyncio.to_thread(F.db_web_users.find_one, {"_id": uid}, {"_id": 1}):
+            return await interaction.response.send_message(embed=embed_ok("Update DMs On", "Update DMs go to people who have signed in to the website. Sign in once and you will get them."), ephemeral=True)
+        await interaction.response.send_message(embed=embed_ok("Update DMs Off" if off else "Update DMs On", "You won't get DMs about new updates." if off else "You will get a DM when a new update is published."), ephemeral=True)
 
     exempt_group = app_commands.Group(name="exempt", description="Let someone build for free even when payment is on (owner only).")
 

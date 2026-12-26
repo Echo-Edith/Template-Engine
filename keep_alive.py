@@ -1181,6 +1181,8 @@ _OWNER_LOG = {}
 OWNER_JOB_SPECS = {
     "antiraid_config": {"enabled", "join_count", "join_window", "young_days", "young_count", "young_window", "alert_channel_id", "alert_role_id", "skip", "auto_unlock_minutes"},
     "antiraid_lock": set(), "antiraid_unlock": set(), "antiraid_refresh": set(),
+    "update_publish": {"title", "header", "body", "note", "dm"},
+    "update_delete": {"id"},
     "panel": {"kind", "channel_id", "description"},
     "ticket_setup": {"category_id", "staff_role_id", "log_channel_id", "channel_id"},
     "greeting": {"guild_id", "kind", "channel_id", "message", "enabled"},
@@ -3616,19 +3618,51 @@ _UPDATES_CACHE = {"at": 0.0, "items": []}
 
 @app.route("/api/updates")
 def api_updates():
-    """The latest messages of the updates channel, for the What's new pop-up. Read at most once a minute per server instance."""
+    """The updates the owner published, for the What's new pop-up. Read at most once a minute per server instance."""
     now = datetime.now(timezone.utc).timestamp()
     if now - _UPDATES_CACHE["at"] > 60:
         items = []
         if db_updates is not None:
             try:
-                for d in db_updates.find({}, {"_id": 0}).sort("at", -1).limit(10):
-                    items.append({"id": str(d.get("id", "")), "at": float(d.get("at") or 0), "edited": float(d.get("edited") or 0), "text": str(d.get("text") or "")})
+                for d in db_updates.find({}, {"_id": 0, "dm": 0, "by": 0}).sort("at", -1).limit(10):
+                    items.append({
+                        "id": str(d.get("id", "")), "at": float(d.get("at") or 0), "edited": float(d.get("edited") or 0),
+                        "title": str(d.get("title") or "")[:100], "header": str(d.get("header") or "")[:150],
+                        "body": str(d.get("body") or "")[:1400], "note": str(d.get("note") or "")[:250],
+                    })
             except Exception as e:
                 print(f"[Updates Read Error] {e}")
                 items = _UPDATES_CACHE["items"]
         _UPDATES_CACHE.update(at=now, items=items)
     return jsonify({"success": True, "updates": _UPDATES_CACHE["items"]}), 200, {"Cache-Control": "public, max-age=60"}
+
+
+@app.route("/api/owner/updates")
+@owner_only
+def api_owner_updates():
+    """The published updates with their DM progress, and how many people a DM would reach."""
+    items, recipients = [], 0
+    if db_updates is not None:
+        try:
+            for d in db_updates.find({}).sort("at", -1).limit(20):
+                dm = d.get("dm") or {}
+                items.append({
+                    "id": str(d.get("id") or d.get("_id")), "at": float(d.get("at") or 0),
+                    "title": str(d.get("title") or ""), "header": str(d.get("header") or ""),
+                    "body": str(d.get("body") or ""), "note": str(d.get("note") or ""),
+                    "dm": {"state": str(dm.get("state") or "off"), "total": int(dm.get("total") or 0),
+                           "sent": int(dm.get("sent") or 0), "failed": int(dm.get("failed") or 0)},
+                })
+        except Exception as e:
+            print(f"[Owner Updates Error] {e}")
+    if db_web_users is not None:
+        try:
+            # the same filter the bot uses when it sends: website users who have not opted out, minus banned and blacklisted ones
+            recipients = sum(1 for d in db_web_users.find({"no_update_dms": {"$ne": True}}, {"_id": 1}).limit(5200)
+                             if str(d["_id"]).isdigit() and not is_blocked_user(str(d["_id"])))
+        except Exception as e:
+            print(f"[Owner Updates Error] {e}")
+    return jsonify({"success": True, "updates": items, "recipients": recipients})
 
 
 @app.route("/api/tos")
