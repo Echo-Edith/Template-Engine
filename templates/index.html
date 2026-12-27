@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{ site_theme or 'blueprint' }}" data-design="{{ design or 'charcoal' }}" data-skin="{{ skin or '' }}" data-free="{{ 1 if free_mode else 0 }}">
+<html lang="en" data-theme="{{ site_theme or 'blueprint' }}" data-design="{{ design or 'charcoal' }}" data-skin="{{ skin or '' }}" data-free="{{ 1 if free_mode else 0 }}" data-tier="{{ tier or '' }}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -17,6 +17,8 @@
 const DISCORD_CLIENT_ID = "{{ discord_client_id or '' }}".trim();
 const IS_USER_LOGGED_IN = {{ 'true' if user else 'false' }};
 const IS_TE_PREMIUM = {{ 'true' if is_premium else 'false' }};
+const IS_THEMED = {{ 'true' if themed else 'false' }};   // gold (TE Premium) or lavender (staff, owner) look
+const SITE_TIER = '{{ tier or "" }}';
 const PENDING_SHARE = {{ (pending_share or '')|tojson }};
 let FREE_MODE = {{ 'true' if free_mode else 'false' }};
 
@@ -1082,7 +1084,7 @@ body.tos-locked { overflow: hidden; }
 <div class="season-deco deco-stpatrick" aria-hidden="true"><svg class="deco-item " style="left:0;top:0;width:clamp(100px,14vw,190px);height:clamp(60px,8.4vw,114px)" aria-hidden="true"><use href="#d-rainbow"/></svg><svg class="deco-item hide-sm" style="right:0;top:0;width:clamp(90px,12vw,170px);height:clamp(54px,7.2vw,102px);transform:scaleX(-1)" aria-hidden="true"><use href="#d-rainbow"/></svg><svg class="deco-item " style="left:2%;bottom:2%;width:clamp(64px,9vw,120px);height:clamp(58px,8.1vw,108px)" aria-hidden="true"><use href="#d-pot"/></svg><svg class="deco-item " style="right:3%;bottom:2%;width:clamp(60px,8.5vw,112px);height:clamp(52px,7.4vw,98px)" aria-hidden="true"><use href="#d-hat"/></svg><svg class="deco-item float" style="left:5%;top:34%;width:clamp(30px,4.6vw,62px);height:clamp(30px,4.6vw,62px)" aria-hidden="true"><use href="#d-shamrock"/></svg><svg class="deco-item float s2" style="right:5%;top:30%;width:clamp(28px,4.2vw,56px);height:clamp(28px,4.2vw,56px)" aria-hidden="true"><use href="#d-clover4"/></svg><svg class="deco-item float s3 hide-sm" style="left:12%;top:62%;width:clamp(22px,3.2vw,42px);height:clamp(22px,3.2vw,42px)" aria-hidden="true"><use href="#d-shamrock"/></svg><svg class="deco-item float s4 hide-sm" style="right:13%;top:58%;width:clamp(22px,3vw,40px);height:clamp(22px,3vw,40px)" aria-hidden="true"><use href="#d-clover4"/></svg><svg class="deco-item snow petal" style="left:60%;top:0;width:18px;height:18px;animation-duration:17s;animation-delay:-14s" aria-hidden="true"><use href="#d-coin"/></svg><svg class="deco-item snow petal" style="left:68%;top:0;width:18px;height:18px;animation-duration:13s;animation-delay:-5s" aria-hidden="true"><use href="#d-coin"/></svg><svg class="deco-item snow petal" style="left:68%;top:0;width:15px;height:15px;animation-duration:20s;animation-delay:-5s" aria-hidden="true"><use href="#d-coin"/></svg><svg class="deco-item snow petal" style="left:15%;top:0;width:15px;height:15px;animation-duration:14s;animation-delay:-4s" aria-hidden="true"><use href="#d-coin"/></svg><svg class="deco-item snow petal" style="left:14%;top:0;width:18px;height:18px;animation-duration:20s;animation-delay:-1s" aria-hidden="true"><use href="#d-coin"/></svg><svg class="deco-item snow petal" style="left:79%;top:0;width:15px;height:15px;animation-duration:17s;animation-delay:-5s" aria-hidden="true"><use href="#d-coin"/></svg><svg class="deco-item snow petal" style="left:82%;top:0;width:12px;height:12px;animation-duration:18s;animation-delay:-2s" aria-hidden="true"><use href="#d-coin"/></svg><svg class="deco-item snow petal" style="left:10%;top:0;width:12px;height:12px;animation-duration:13s;animation-delay:-7s" aria-hidden="true"><use href="#d-coin"/></svg><svg class="deco-item snow petal" style="left:79%;top:0;width:12px;height:12px;animation-duration:17s;animation-delay:-10s" aria-hidden="true"><use href="#d-coin"/></svg><svg class="deco-item snow petal" style="left:59%;top:0;width:18px;height:18px;animation-duration:13s;animation-delay:-16s" aria-hidden="true"><use href="#d-coin"/></svg></div>
 <div class="season-deco deco-summer" aria-hidden="true"><svg class="deco-item spin" style="right:3%;top:3%;width:clamp(70px,11vw,150px);height:clamp(70px,11vw,150px)" aria-hidden="true"><use href="#d-sun"/></svg><svg class="deco-item " style="left:1%;bottom:2%;width:clamp(70px,11vw,150px);height:clamp(98px,15.4vw,210px)" aria-hidden="true"><use href="#d-palm"/></svg><svg class="deco-item hide-sm" style="right:2%;bottom:2%;width:clamp(56px,8vw,110px);height:clamp(78px,11.2vw,154px);transform:scaleX(-1)" aria-hidden="true"><use href="#d-palm"/></svg><svg class="deco-item float" style="right:14%;bottom:5%;width:clamp(32px,4.5vw,60px);height:clamp(32px,4.5vw,60px)" aria-hidden="true"><use href="#d-ball"/></svg><svg class="deco-item float s2 hide-sm" style="left:14%;bottom:2%;width:clamp(24px,3vw,40px);height:clamp(24px,3vw,40px)" aria-hidden="true"><use href="#d-star"/></svg><svg class="deco-item" style="left:0;right:0;bottom:0;width:100%;height:28px" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 400 28"><path d="M0 14 Q12 2 25 14 T50 14 T75 14 T100 14 T125 14 T150 14 T175 14 T200 14 T225 14 T250 14 T275 14 T300 14 T325 14 T350 14 T375 14 T400 14 V28 H0 Z" fill="#2fa0b0" opacity="0.85"/></svg></div>
 
-<div id="panel-wrapper" class="glass-panel {% if is_premium %}gold-theme{% endif %}">
+<div id="panel-wrapper" class="glass-panel {% if themed %}gold-theme{% endif %}">
 
 <!-- PAGE 1: LANDING & AUTH -->
 <div id="page-landing" class="page active">
@@ -1093,12 +1095,16 @@ body.tos-locked { overflow: hidden; }
 
 <!-- DISCORD AUTH CARD -->
 {% if user %}
-<div class="user-auth-card {% if is_premium %}gold-card{% endif %}">
+<div class="user-auth-card {% if themed %}gold-card{% endif %}">
 <div class="user-info">
 <img src="{{ user.avatar }}" class="user-avatar" alt="Avatar">
 <div>
 <span style="font-weight: 600; font-size: 0.95rem; display:block;">{{ user.username }}</span>
-{% if is_premium %}
+{% if tier == 'owner' %}
+<span class="premium-badge"><i class="fa-solid fa-crown"></i> OWNER</span>
+{% elif tier == 'staff' %}
+<span class="premium-badge"><i class="fa-solid fa-shield-halved"></i> STAFF</span>
+{% elif is_premium %}
 <span class="premium-badge"><i class="fa-solid fa-crown"></i> TE PREMIUM</span>
 {% else %}
 <span style="font-size:0.75rem; color:var(--text-sub);">Standard Member</span>
@@ -1120,7 +1126,7 @@ body.tos-locked { overflow: hidden; }
 
 </div>
 
-<button id="verify-continue-btn" class="btn-glass {% if is_premium %}btn-premium{% endif %}" disabled onclick="proceedToGenerator()">
+<button id="verify-continue-btn" class="btn-glass {% if themed %}btn-premium{% endif %}" disabled onclick="proceedToGenerator()">
 <span id="continue-btn-label">Log In to Continue</span> <i class="fa-solid fa-arrow-right"></i>
 </button>
 {% if user %}
@@ -1792,7 +1798,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <input type="text" id="gen-server-id" class="form-control" placeholder="e.g. 123456789012345678" oninput="updateBotInviteLink()">
 </div>
 <div class="usage-meter" id="usage-meter-gen"></div>
-<button id="generate-btn" class="btn-glass {% if is_premium %}btn-premium{% endif %}" style="margin-top: 24px;" onclick="handleAIGeneration()">
+<button id="generate-btn" class="btn-glass {% if themed %}btn-premium{% endif %}" style="margin-top: 24px;" onclick="handleAIGeneration()">
 <i class="fa-solid fa-wand-magic-sparkles"></i> <span>Generate Server Layout</span>
 </button>
 <div class="page-nav">
@@ -1859,7 +1865,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 {% endif %}
 <div class="page-nav">
 <button class="btn-glass btn-secondary" onclick="navigateTo('page-generator')"><i class="fa-solid fa-arrow-left"></i> <span>Previous</span></button>
-<button id="next-page-btn" class="btn-glass {% if is_premium %}btn-premium{% endif %}" onclick="goToPermissionsPage()">
+<button id="next-page-btn" class="btn-glass {% if themed %}btn-premium{% endif %}" onclick="goToPermissionsPage()">
 <span>Next: Permissions</span> <i class="fa-solid fa-arrow-right"></i>
 </button>
 </div>
@@ -1896,7 +1902,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 </div>
 <div class="page-nav">
 <button class="btn-glass btn-secondary" onclick="navigateTo('page-layout')"><i class="fa-solid fa-arrow-left"></i> <span>Previous</span></button>
-<button class="btn-glass {% if is_premium %}btn-premium{% endif %}" onclick="goToRolesEditorPage()">
+<button class="btn-glass {% if themed %}btn-premium{% endif %}" onclick="goToRolesEditorPage()">
 <span>Next: Edit Roles</span> <i class="fa-solid fa-arrow-right"></i>
 </button>
 </div>
@@ -1925,7 +1931,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 </label>
 </div>
 {% endif %}
-<button id="submit-design-btn" class="btn-glass {% if is_premium %}btn-premium{% endif %}" onclick="handleInitialSubmitClick()">
+<button id="submit-design-btn" class="btn-glass {% if themed %}btn-premium{% endif %}" onclick="handleInitialSubmitClick()">
 <i class="fa-solid fa-paper-plane"></i> <span id="submit-btn-label">Submit Design</span>
 </button>
 <div class="page-nav" style="grid-template-columns: 1fr;">
@@ -1946,7 +1952,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <div class="usage-bar" style="margin-top:10px;"><span id="build-bar" style="width:0%"></span></div>
 <div id="build-detail" class="usage-row" style="margin-top:8px;"></div>
 </div>
-<button class="btn-glass {% if is_premium %}btn-premium{% endif %}" onclick="resetBuilder()" style="margin-top: 10px;">
+<button class="btn-glass {% if themed %}btn-premium{% endif %}" onclick="resetBuilder()" style="margin-top: 10px;">
 Start New Layout
 </button>
 </div>
@@ -1979,7 +1985,7 @@ The bot must be in your server before it can build your design. If you have not 
 <a id="bot-notice-add-btn" href="#" target="_blank" rel="noopener" class="btn-glass btn-discord">
 <i class="fa-brands fa-discord fa-lg"></i> Add Bot to Server
 </a>
-<button id="bot-notice-close-btn" class="btn-glass {% if is_premium %}btn-premium{% endif %}" disabled onclick="closeBotNoticeModal()">
+<button id="bot-notice-close-btn" class="btn-glass {% if themed %}btn-premium{% endif %}" disabled onclick="closeBotNoticeModal()">
 Continue in 5s
 </button>
 </div>
@@ -2071,11 +2077,10 @@ function applyPremiumTheme() {
     
     if (btn) {
         btn.disabled = false;
+        btn.classList.toggle('btn-premium', IS_THEMED);
         if (IS_TE_PREMIUM) {
-            btn.classList.add('btn-premium');
             btn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> <span id="submit-btn-label">Deploy Layout Instantly</span>`;
         } else {
-            btn.classList.remove('btn-premium');
             btn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> <span id="submit-btn-label">Submit Design</span>`;
         }
     }
@@ -3980,7 +3985,7 @@ async function livePoll() {
         const lock = document.getElementById('live-lock');
         document.getElementById('live-lock-text').textContent = (j.maintenance && j.maintenance.message) || '';
         lock.classList.toggle('show', !!(j.maintenance && j.maintenance.on));
-        document.getElementById('live-banner').classList.toggle('show', !!j.premium !== IS_TE_PREMIUM);
+        document.getElementById('live-banner').classList.toggle('show', (!!j.premium !== IS_TE_PREMIUM) || ((j.tier || '') !== SITE_TIER));
     } catch (e) {
     } finally {
         LIVE_POLLING = false;

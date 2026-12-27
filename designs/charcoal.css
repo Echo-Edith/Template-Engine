@@ -329,3 +329,15 @@ html[data-design="charcoal"] button, html[data-design="charcoal"] a, html[data-d
 /* Owner Panel lists: a small, even gap between the buttons at the end of a row (Get invite / Block). They already stack, so this only adds the space and keeps the row as it was */
 html[data-design="charcoal"] .own-list-item > span:last-child { display: flex; flex-direction: column; gap: 6px; }
 html[data-design="charcoal"] .own-list-item > span:last-child .btn-glass { margin: 0; }
+
+/* Staff and Owner: the same look as TE Premium, in lavender purple instead of gold (the page's data-tier says which one) */
+html[data-tier="staff"], html[data-tier="owner"] {
+  --accent-gold: #b9a2f0;
+  --accent-gold-glow: rgba(185, 162, 240, 0.42);
+  --gold-glass-bg: rgba(185, 162, 240, 0.08);
+  --gold-glass-border: rgba(185, 162, 240, 0.45);
+}
+html[data-design="charcoal"]:is([data-tier="staff"], [data-tier="owner"]) .user-auth-card.gold-card { box-shadow: inset 0 1px 0 rgba(185, 162, 240, 0.3); }
+html[data-design="charcoal"]:is([data-tier="staff"], [data-tier="owner"]) .btn-glass.btn-premium { background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.1) 49%, rgba(255, 255, 255, 0) 50%), linear-gradient(180deg, #d6c8fb 0%, #9d86e0 100%); color: #150f2b; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35); border-color: rgba(255, 255, 255, 0.4); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -10px 18px -10px rgba(62, 40, 128, 0.5), 0 12px 26px -10px rgba(0, 0, 0, 0.8), 0 0 26px -6px var(--accent-gold-glow); }
+html[data-design="charcoal"]:is([data-tier="staff"], [data-tier="owner"]) .btn-glass.btn-premium:hover:not(:disabled) { border-color: #f1ebff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -10px 18px -10px rgba(62, 40, 128, 0.5), 0 12px 28px -10px rgba(0, 0, 0, 0.8), 0 0 0 4px rgba(185, 162, 240, 0.22), 0 0 32px -4px var(--accent-gold-glow); }
+html[data-design="charcoal"]:is([data-tier="staff"], [data-tier="owner"]) .premium-badge { color: #150f2b; }

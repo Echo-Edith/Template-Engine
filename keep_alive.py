@@ -146,6 +146,36 @@ def get_site_theme() -> str:
 HARDCODED_STAFF = {"1219266886143967245"}
 
 
+_TIER_CACHE = {}
+
+
+def user_tier(discord_id) -> str:
+    """"owner", "staff" or "" (neither). Owners come from the owner list, staff are the people set as staff in the Owner Panel
+    (plus the permanent staff). Looked at again every 15 seconds at most, because the page asks every few seconds."""
+    uid = str(discord_id or "")
+    if not uid or uid == "0":
+        return ""
+    if uid in OWNER_IDS:
+        return "owner"
+    if uid in HARDCODED_STAFF:
+        return "staff"
+    now = datetime.now().timestamp()
+    hit = _TIER_CACHE.get(uid)
+    if hit and hit[1] > now:
+        return hit[0]
+    tier = ""
+    if db_premium is not None:
+        try:
+            if db_premium.find_one({"discord_id": uid, "staff": True}, {"_id": 1}):
+                tier = "staff"
+        except Exception as e:
+            print(f"[Tier Check Error] {e}")
+    if len(_TIER_CACHE) > 2000:
+        _TIER_CACHE.clear()
+    _TIER_CACHE[uid] = (tier, now + 15)
+    return tier
+
+
 def is_user_premium(discord_id: str) -> bool:
     if not discord_id or discord_id == "0":
         return False
@@ -1970,7 +2000,7 @@ PROFILE_PAGE = """<!doctype html>
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:"Geist",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5;padding:16px}
 .wrap{max-width:720px;margin:0 auto;border:1px solid var(--edge);border-radius:16px;background:var(--panel);padding:28px}
 .head{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.ava{width:72px;height:72px;border-radius:50%;background:var(--acc);color:#08111f;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700;text-transform:uppercase}
-h1{margin:0;font-size:1.5rem;font-weight:600;letter-spacing:-.02em;word-break:break-word}.badge{display:inline-block;margin-top:6px;padding:2px 10px;border:1px solid var(--gold);border-radius:999px;color:var(--gold);font-size:.74rem;font-weight:600}
+h1{margin:0;font-size:1.5rem;font-weight:600;letter-spacing:-.02em;word-break:break-word}.badge.tier{border-color:#b9a2f0;color:#b9a2f0}.badge{display:inline-block;margin-top:6px;padding:2px 10px;border:1px solid var(--gold);border-radius:999px;color:var(--gold);font-size:.74rem;font-weight:600}
 .sub{color:var(--sub);font-size:.85rem;margin-top:4px}.grid{display:grid;gap:12px;margin-top:22px}
 .card{border:1px solid var(--edge);border-radius:12px;background:var(--card);padding:16px}.card h2{margin:0 0 4px;font-size:1rem;font-weight:600;word-break:break-word}
 .meta{color:var(--sub);font-size:.8rem}.cats{margin:8px 0;font-size:.82rem;color:var(--sub);word-break:break-word}
@@ -1980,7 +2010,7 @@ a.btn:hover{background:#8dbcff;box-shadow:0 0 0 4px rgba(106,166,255,.12)}a.btn:
 {{ nc_css|safe }}
 </style></head><body><div class="wrap">
 <div class="head"><div class="ava">{{ name[:1] }}</div><div><h1 class="{{ 'nc-' + name_color if name_color else '' }}">{{ name }}</h1>
-{% if premium %}<span class="badge">TE Premium</span>{% endif %}
+{% if tier == 'owner' %}<span class="badge tier">Owner</span>{% elif tier == 'staff' %}<span class="badge tier">Staff</span>{% elif premium %}<span class="badge">TE Premium</span>{% endif %}
 <div class="sub">{{ designs|length }} public design{{ '' if designs|length == 1 else 's' }}</div></div></div>
 <div class="grid">
 {% for d in designs %}<div class="card"><h2>{{ d.title }}</h2>
@@ -2065,7 +2095,7 @@ def public_profile(username):
     viewer = session.get("user") or {}
     theme = ((_web_user(viewer["id"]) or {}).get("theme_mode") if viewer.get("id") else "") or ""
     return render_template_string(PROFILE_PAGE, name=u.get("name") or u.get("username") or "User",
-                                  premium=is_user_premium(uid), designs=designs, theme="light" if theme == "light" else "dark",
+                                  premium=is_user_premium(uid), tier=user_tier(uid), designs=designs, theme="light" if theme == "light" else "dark",
                                   name_color=_name_color_of(uid), nc_css=shop_items.name_color_css())
 
 
@@ -3069,6 +3099,7 @@ def api_live():
         "skin": _equipped(uid)["skin"] if uid else "",
         "design": design_of(uid),
         "premium": bool(uid) and is_user_premium(uid),
+        "tier": user_tier(uid) if uid else "",
         "maintenance": {"on": bool(m["on"]) and not is_owner(), "message": m["message"] or DEFAULT_MAINTENANCE_TEXT},
     })
     resp.headers["Cache-Control"] = "no-store"
@@ -3089,8 +3120,10 @@ def index():
     if pending_share:
         session.pop("pending_share", None)
 
+    tier = ""
     if user and user.get("id"):
         is_premium = is_user_premium(user["id"])
+        tier = user_tier(user["id"])
         if db_users is not None and not roblox_user:
             try:
                 p_doc = db_users.find_one({"discord_id": str(user["id"])})
@@ -3105,6 +3138,8 @@ def index():
         user=user,
         roblox_user=roblox_user,
         is_premium=is_premium,
+        tier=tier,
+        themed=bool(is_premium or tier),     # the gold or lavender look: TE Premium, staff and owner all get it
         discord_client_id=DISCORD_CLIENT_ID,
         site_theme=(personal_theme if personal_theme in ("dark", "light") else get_site_theme()),
         design=(user_design := design_of(user["id"] if user and user.get("id") else "")),
