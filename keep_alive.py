@@ -14,6 +14,7 @@ from pymongo import MongoClient
 import ai_brain
 import shop_items
 import brand
+import wake
 import designs
 import uuid
 from typing import Optional
@@ -794,6 +795,7 @@ def api_shop_buy():
     rid = uuid.uuid4().hex[:12]
     db_shop_requests.insert_one({"rid": rid, "user_id": uid, "item": item, "status": "pending",
                                  "created_at": datetime.now(timezone.utc).timestamp()})
+    wake.poke()
     return jsonify({"success": True, "id": rid})
 
 
@@ -1442,6 +1444,7 @@ def _dash_queue(uid: str, jtype: str, params: dict):
     db_owner_jobs.insert_one({"jid": jid, "type": jtype, "params": params, "by": uid, "status": "pending", "result": "",
                               "created_at": datetime.now(timezone.utc).timestamp()})
     print(f"[Ticket Dashboard] {uid} queued {jtype} ({jid})")
+    wake.poke()
     return jsonify({"success": True, "id": jid})
 
 
@@ -1744,6 +1747,7 @@ def api_owner_job():
     db_owner_jobs.insert_one({"jid": jid, "type": jtype, "params": params, "by": me, "status": "pending",
                               "result": "", "created_at": datetime.now(timezone.utc).timestamp()})
     print(f"[Owner Panel] {me} queued {jtype} ({jid})")
+    wake.poke()
     return jsonify({"success": True, "id": jid})
 
 
@@ -2064,6 +2068,7 @@ def api_import_start():
     rid = uuid.uuid4().hex[:14]
     db_import_requests.insert_one({"rid": rid, "user_id": uid, "guild_id": gid, "status": "pending",
                                    "created_at": datetime.now(timezone.utc).timestamp()})
+    wake.poke()
     return jsonify({"success": True, "id": rid})
 
 

@@ -4547,6 +4547,39 @@ JOBS_BUSY_SECONDS = _env_num("JOBS_BUSY_SECONDS", 1, 1, 10)      # how often rig
 JOBS_BUSY_FOR = _env_num("JOBS_BUSY_FOR", 90, 10, 600)           # how long that fast mode lasts
 OWNER_DATA_FULL_EVERY = _env_num("OWNER_DATA_FULL_EVERY", 900, 120, 3600)   # the full server list is saved at least this often
 JOBS_STATE = {"busy_until": 0.0}
+JOBS_PASS_LOCK = None     # made on first use inside the bot's own loop; only one pass runs at a time
+
+
+async def run_jobs_pass(bot) -> bool:
+    """Looks for waiting website jobs once. Used by the timer loop and by the website's wake-up knock. False = a pass was already running."""
+    global JOBS_PASS_LOCK
+    if JOBS_PASS_LOCK is None:
+        JOBS_PASS_LOCK = asyncio.Lock()
+    if JOBS_PASS_LOCK.locked():
+        return False
+    async with JOBS_PASS_LOCK:
+        # Every step is guarded: one error or one slow database call must never stop the loop (a stopped loop does not restart by itself).
+        for step in (process_brand_change, process_owner_jobs, process_import_requests, process_security_alerts, process_shop_requests, process_ticket_autoclose):
+            try:
+                await asyncio.wait_for(step(bot), timeout=45)
+            except asyncio.TimeoutError:
+                print(f"[Owner Jobs Loop] {step.__name__} timed out after 45s")
+            except Exception as e:
+                print(f"[Owner Jobs Loop] {step.__name__} failed: {e!r}")
+    return True
+
+
+def wake_jobs(bot) -> bool:
+    """Called from the health server's thread when the website knocks. Starts a pass at once and keeps the quick mode on for a while."""
+    JOBS_STATE["busy_until"] = time.time() + JOBS_BUSY_FOR
+    try:
+        loop = bot.loop
+    except Exception:
+        return False
+    if loop is None or not loop.is_running():
+        return False
+    asyncio.run_coroutine_threadsafe(run_jobs_pass(bot), loop)
+    return True
 
 
 def build_ticket_panel_embed() -> discord.Embed:
@@ -5680,14 +5713,7 @@ class FeaturesCog(commands.Cog):
     # even while the slower scheduler is busy with giveaways.
     @tasks.loop(seconds=JOBS_IDLE_SECONDS)
     async def owner_jobs_loop(self):
-        # Every step is guarded: one error or one slow database call must never stop the loop (a stopped loop does not restart by itself).
-        for step in (process_brand_change, process_owner_jobs, process_import_requests, process_security_alerts, process_shop_requests, process_ticket_autoclose):
-            try:
-                await asyncio.wait_for(step(self.bot), timeout=45)
-            except asyncio.TimeoutError:
-                print(f"[Owner Jobs Loop] {step.__name__} timed out after 45s")
-            except Exception as e:
-                print(f"[Owner Jobs Loop] {step.__name__} failed: {e!r}")
+        await run_jobs_pass(self.bot)
         # Slow when nothing happens, fast for a while after a job was found (someone is using the website).
         try:
             want = JOBS_BUSY_SECONDS if time.time() < JOBS_STATE["busy_until"] else JOBS_IDLE_SECONDS

@@ -6,6 +6,8 @@ import discord
 from discord.ext import commands
 import brand
 import healthlog
+import wake
+import time
 
 healthlog.install()   # keeps the last error lines for the Owner Panel's Bot health tab
 
@@ -21,6 +23,30 @@ def health_check():
         "status": "online",
         "bot": str(bot.user) if bot.user else "initializing"
     }), 200
+
+_WAKE_LAST = [0.0]
+
+
+@web_app.route("/wake", methods=["POST"])
+def wake_up():
+    """The website knocks here right after it queues a job. Only a correctly signed, fresh knock counts; the answer is tiny on purpose."""
+    key = wake.secret()
+    if not key:
+        return "", 404
+    from flask import request
+    if not wake.verify(request.headers.get("X-Wake-Ts", ""), request.headers.get("X-Wake-Sig", ""), key):
+        return "", 403
+    now = time.time()
+    if now - _WAKE_LAST[0] < wake.MIN_GAP:
+        return "ok", 200          # a knock a moment ago already started a pass
+    _WAKE_LAST[0] = now
+    try:
+        import cogs.features as feats
+        feats.wake_jobs(bot)
+    except Exception as e:
+        print(f"[Wake] {e!r}")
+    return "ok", 200
+
 
 def run_health_server():
     port = int(os.environ.get("PORT", 10000))
