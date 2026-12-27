@@ -3289,7 +3289,7 @@ function navigateTo(pageId) {
         applyPremiumTheme();
         initRolesEditorPage();
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);   // jump up at once: the new page fades in, so a long scroll animation would only fight it
 }
 // the menu starts on Home (navigateTo moves the highlight from then on)
 if (!document.body.dataset.page) { const homeBtn = document.querySelector('#shell-nav [data-go="page-landing"]'); if (homeBtn) homeBtn.classList.add('on'); }
