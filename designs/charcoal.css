@@ -293,3 +293,5 @@ html[data-design="charcoal"] #bot-notice-close-btn { transition: background 0.25
   html[data-design="charcoal"] .shell-links { gap: 0; }
   html[data-design="charcoal"] #shell-nav button { font-size: 0.5rem; letter-spacing: -0.02em; padding-left: 0; padding-right: 0; }
 }
+html[data-design="charcoal"] .own-groups button { width: auto; border-radius: 10px; font-size: clamp(0.64rem, 3.2vw, 0.9rem); padding: 10px 2px; }
+html[data-design="charcoal"] .own-groups button.on { background: var(--accent-purple) !important; color: var(--on-accent) !important; border-color: var(--accent-purple) !important; }

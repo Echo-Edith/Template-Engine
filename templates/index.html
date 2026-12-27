@@ -1412,7 +1412,11 @@ body.tos-locked { overflow: hidden; }
 
 {% if is_owner %}
 <style>
-.own-tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+.own-groups { display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:6px; margin-bottom:8px; }
+.own-groups button { min-width:0; padding:10px 2px; font-size: clamp(0.64rem, 3.2vw, 0.9rem); font-weight:700; white-space:nowrap; }
+.own-groups button.on { background: var(--accent-purple) !important; color:#fff !important; border-color: var(--accent-purple) !important; }
+.own-tabs { display:grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap:6px; margin-bottom:14px; }
+.own-tabs[hidden], .own-tabs button[hidden] { display:none; }
 .own-tabs button { flex:1 1 auto; padding:8px 10px; font-size:0.78rem; }
 .rb-preview { margin: 10px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border, #1f3550); background: rgba(255,255,255,0.03); font-size: 0.82rem; line-height: 1.6; }
 .own-tabs button.on { background: var(--accent-purple) !important; color:#fff !important; border-color: var(--accent-purple) !important; }
@@ -1475,20 +1479,27 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <!-- PAGE: OWNER PANEL (only the owner gets this HTML at all) -->
 <div id="page-owner" class="page">
 <div class="brand-header"><h1>Owner Panel</h1><p>Only you can see this. Actions are run by the bot in a few seconds.</p></div>
-<div class="own-tabs" id="own-tabs">
-<button class="btn-glass on" data-tab="overview">Overview</button>
-<button class="btn-glass btn-secondary-link" data-tab="health">Bot health</button>
-<button class="btn-glass btn-secondary-link" data-tab="antiraid">Anti-raid</button>
-<button class="btn-glass btn-secondary-link" data-tab="updates">Updates</button>
-<button class="btn-glass btn-secondary-link" data-tab="panels">Panels</button>
-<button class="btn-glass btn-secondary-link" data-tab="codes">Codes</button>
-<button class="btn-glass btn-secondary-link" data-tab="servers">Servers</button>
-<button class="btn-glass btn-secondary-link" data-tab="blocked">Blocked</button>
-<button class="btn-glass btn-secondary-link" data-tab="users">Users</button>
-<button class="btn-glass btn-secondary-link" data-tab="shop">Shop</button>
-<button class="btn-glass btn-secondary-link" data-tab="rebrand">Rebrand</button>
-<button class="btn-glass btn-secondary-link" data-tab="security">Security</button>
-<button class="btn-glass btn-secondary-link" data-tab="rules">Rules</button>
+<div class="own-groups" id="own-groups">
+<button class="btn-glass on" data-group="home">Home</button>
+<button class="btn-glass btn-secondary-link" data-group="bot">Bot</button>
+<button class="btn-glass btn-secondary-link" data-group="members">Members</button>
+<button class="btn-glass btn-secondary-link" data-group="website">Website</button>
+</div>
+<div class="own-tabs" id="own-tabs" hidden>
+<button class="btn-glass on" data-group="home" data-tab="overview">Overview</button>
+<button class="btn-glass btn-secondary-link" data-group="bot" data-tab="panels" hidden>Server tools</button>
+<button class="btn-glass btn-secondary-link" data-group="bot" data-tab="servers" hidden>Servers</button>
+<button class="btn-glass btn-secondary-link" data-group="bot" data-tab="antiraid" hidden>Anti-raid</button>
+<button class="btn-glass btn-secondary-link" data-group="bot" data-tab="events" hidden>Events</button>
+<button class="btn-glass btn-secondary-link" data-group="bot" data-tab="health" hidden>Bot health</button>
+<button class="btn-glass btn-secondary-link" data-group="members" data-tab="users" hidden>Users</button>
+<button class="btn-glass btn-secondary-link" data-group="members" data-tab="blocked" hidden>Blocked</button>
+<button class="btn-glass btn-secondary-link" data-group="members" data-tab="security" hidden>Security</button>
+<button class="btn-glass btn-secondary-link" data-group="members" data-tab="codes" hidden>Promo codes</button>
+<button class="btn-glass btn-secondary-link" data-group="website" data-tab="updates" hidden>Updates</button>
+<button class="btn-glass btn-secondary-link" data-group="website" data-tab="shop" hidden>Shop and sales</button>
+<button class="btn-glass btn-secondary-link" data-group="website" data-tab="rules" hidden>Builds and rules</button>
+<button class="btn-glass btn-secondary-link" data-group="website" data-tab="rebrand" hidden>Look and brand</button>
 </div>
 
 
@@ -1499,12 +1510,10 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <input class="form-control" id="own-maint-msg" maxlength="300" placeholder="Message people will see (empty = default)">
 <div class="own-row"><button class="btn-glass own-small" onclick="ownMaint(true)">Turn On</button><button class="btn-glass own-small" onclick="ownMaint(false)">Turn Off</button></div>
 <p class="own-note">When it is on, everyone except the staff sees "Back soon" on the website and in the bot. You can still use this panel.</p></div>
-<div class="editor-card"><div class="label-heading">Build price</div>
-<div class="own-row"><span id="own-free-text">-</span><button class="btn-glass own-small" onclick="ownFree(false)">Price on</button><button class="btn-glass own-small" onclick="ownFree(true)">Price off</button></div>
-<p class="own-note">While the price is on, a standard build costs TE points. While it is off, builds are free. Change the amount with <code>/price set</code> in Discord.</p></div>
-<div class="editor-card"><div class="label-heading">FREE LIMITS (0 = no limit)</div>
-<div class="own-row"><input class="form-control" id="own-lim-ai" type="number" min="0" placeholder="AI per day"><button class="btn-glass own-small" onclick="ownLimit('ai_per_day','own-lim-ai')">Save</button></div>
-<div class="own-row"><input class="form-control" id="own-lim-bw" type="number" min="0" placeholder="Builds per week"><button class="btn-glass own-small" onclick="ownLimit('builds_per_week','own-lim-bw')">Save</button></div></div>
+<div class="editor-card"><div class="label-heading">Recent actions</div><div id="own-jobs"></div></div>
+</div>
+
+<div class="own-sec" id="own-events">
 <div class="editor-card"><div class="label-heading">Trivia event</div>
 <label class="sec-chk"><input type="checkbox" id="own-tr-on"> The bot asks trivia by itself</label>
 <input class="form-control" id="own-tr-ch" placeholder="Channel ID" inputmode="numeric">
@@ -1522,16 +1531,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <div class="own-row"><button class="btn-glass" id="own-h-save" onclick="ownHeistSave()">Save heist times</button><button class="btn-glass btn-secondary-link" onclick="ownHeistSave(true)">Back to normal</button></div>
 <p class="own-note" id="own-h-note"></p>
 <p class="own-note">Join time: how long invited people have to press Join. Start wait: the time between everyone joining and the result, when anyone can use /snitch. Rest time: how long a person must wait before the next heist. New heists use the new times within about 10 seconds.</p></div>
-<div class="editor-card"><div class="label-heading">Website design (default)</div>
-<div class="own-row"><select class="form-control" id="own-design">{% for d in designs %}<option value="{{ d.key }}"{% if d.key == default_design %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select><button class="btn-glass own-small" id="own-design-save" onclick="ownDesignSave()">Save</button></div>
-<p class="own-note">The whole layout and look for everyone who has not chosen their own design. People choose their own with /settings in Discord or the Website Design button. The season theme below still changes the colors in every design.</p></div>
-<div class="editor-card"><div class="label-heading">Website theme</div>
-<div class="own-row"><select class="form-control" id="own-theme"></select><button class="btn-glass own-small" onclick="ownTheme()">Save</button></div></div>
-<div class="editor-card"><div class="label-heading">TE Premium roles</div>
-<div class="own-row"><button class="btn-glass" onclick="ownJob('sync_roles',{})">Sync roles now</button></div></div>
-<div class="editor-card"><div class="label-heading">Recent actions</div><div id="own-jobs"></div></div>
 </div>
-
 <div class="own-sec" id="own-panels">
 <div class="editor-card"><div class="label-heading">Server</div>
 <select class="form-control" id="own-guild" onchange="ownFillGuild()"></select>
@@ -1662,6 +1662,12 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <div class="editor-card"><div class="label-heading">Recent errors</div><div id="hl-errors"></div></div>
 </div>
 <div class="own-sec" id="own-rules">
+<div class="editor-card"><div class="label-heading">Build price</div>
+<div class="own-row"><span id="own-free-text">-</span><button class="btn-glass own-small" onclick="ownFree(false)">Price on</button><button class="btn-glass own-small" onclick="ownFree(true)">Price off</button></div>
+<p class="own-note">While the price is on, a standard build costs TE points. While it is off, builds are free. Change the amount with <code>/price set</code> in Discord.</p></div>
+<div class="editor-card"><div class="label-heading">Free limits (0 = no limit)</div>
+<div class="own-row"><input class="form-control" id="own-lim-ai" type="number" min="0" placeholder="AI per day"><button class="btn-glass own-small" onclick="ownLimit('ai_per_day','own-lim-ai')">Save</button></div>
+<div class="own-row"><input class="form-control" id="own-lim-bw" type="number" min="0" placeholder="Builds per week"><button class="btn-glass own-small" onclick="ownLimit('builds_per_week','own-lim-bw')">Save</button></div></div>
 <div class="editor-card"><div class="label-heading">Submission limit</div>
 <p class="own-note">How many designs one person can submit in a time window. Owner and staff are never limited. Set designs to 0 to turn a limit off.</p>
 <label class="label-heading" for="rl-max" style="margin-top:8px;">Standard members</label>
@@ -1695,13 +1701,18 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 </div>
 
 <div class="own-sec" id="own-rebrand">
+{% if designs|length > 1 %}<div class="editor-card"><div class="label-heading">Website design (default)</div>
+<div class="own-row"><select class="form-control" id="own-design">{% for d in designs %}<option value="{{ d.key }}"{% if d.key == default_design %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select><button class="btn-glass own-small" id="own-design-save" onclick="ownDesignSave()">Save</button></div>
+<p class="own-note">The whole layout and look for everyone who has not chosen their own design. People choose their own with /settings in Discord or the Website Design button. The season theme below still changes the colors in every design.</p></div>{% endif %}
+<div class="editor-card"><div class="label-heading">Website theme</div>
+<div class="own-row"><select class="form-control" id="own-theme"></select><button class="btn-glass own-small" onclick="ownTheme()">Save</button></div></div>
 <div class="editor-card"><div class="label-heading">Brand</div>
 <p class="own-note">Change the name once and it changes everywhere: all website pages and texts, and the bot's embeds, buttons, messages and slash command descriptions. Nothing in the code needs editing.</p>
 <label class="label-heading" for="rb-name">Name</label>
 <input class="form-control" id="rb-name" maxlength="32" autocomplete="off">
-<label class="label-heading" for="rb-short" style="margin-top:8px;">SHORT NAME (used in "Premium" and "Points")</label>
+<label class="label-heading" for="rb-short" style="margin-top:8px;">Short name (used in "Premium" and "Points")</label>
 <input class="form-control" id="rb-short" maxlength="10" autocomplete="off">
-<label class="label-heading" for="rb-tag" style="margin-top:8px;">TAGLINE (website title)</label>
+<label class="label-heading" for="rb-tag" style="margin-top:8px;">Tagline (website title)</label>
 <input class="form-control" id="rb-tag" maxlength="48" autocomplete="off">
 <p class="own-note">Letters, numbers, spaces and . &amp; ! + : # @ / - only.</p>
 <div class="rb-preview" id="rb-preview"></div>
@@ -1738,6 +1749,8 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <div class="editor-card"><div class="label-heading">Staff</div>
 <div class="own-row"><button class="btn-glass" onclick="ownStaff('add')">Add staff</button><button class="btn-glass" onclick="ownStaff('remove')">Remove staff</button></div>
 <p class="own-note">Staff get TE Premium and the saved staff role.</p></div>
+<div class="editor-card"><div class="label-heading">TE Premium roles</div>
+<div class="own-row"><button class="btn-glass" onclick="ownJob('sync_roles',{})">Sync roles now</button></div></div>
 <div class="editor-card"><div class="label-heading">People with premium</div><div id="own-prem-list"></div></div>
 </div>
 
@@ -4403,8 +4416,14 @@ async function healthLoad(quiet) {
     } finally { HEALTH.busy = false; btn.disabled = false; btn.classList.remove('is-loading'); }
 }
 function openOwner() { navigateTo('page-owner'); ownRefresh(); ownTab('overview'); }
+const OWN_LAST = {};   // the tab each group was on last time
 function ownTab(name) {
-    document.querySelectorAll('#own-tabs button').forEach(b => { const on = b.dataset.tab === name; b.classList.toggle('on', on); b.classList.toggle('btn-secondary-link', !on); });
+    const tabBtn = document.querySelector('#own-tabs button[data-tab="' + name + '"]');
+    const group = tabBtn ? tabBtn.dataset.group : 'home'; OWN_LAST[group] = name;
+    document.querySelectorAll('#own-groups button').forEach(b => { const on = b.dataset.group === group; b.classList.toggle('on', on); b.classList.toggle('btn-secondary-link', !on); });
+    const inGroup = [...document.querySelectorAll('#own-tabs button')].filter(b => b.dataset.group === group);
+    document.getElementById('own-tabs').hidden = inGroup.length < 2;
+    document.querySelectorAll('#own-tabs button').forEach(b => { const on = b.dataset.tab === name; b.hidden = b.dataset.group !== group; b.classList.toggle('on', on); b.classList.toggle('btn-secondary-link', !on); });
     document.querySelectorAll('.own-sec').forEach(s => s.classList.toggle('on', s.id === 'own-' + name));
     if (name === 'codes') ownLoadCodes();
     if (name === 'users') ownLoadPremium();
@@ -4415,12 +4434,13 @@ function ownTab(name) {
     if (name === 'rules') rulesLoad();
     if (name === 'antiraid') arLoad();
     if (name === 'updates') upLoad();
-    if (name === 'overview') ownHeistLoad();
+    if (name === 'events') ownHeistLoad();
     clearInterval(SEC.timer); clearInterval(HEALTH.timer);
     if (name === 'health') { healthLoad(false); HEALTH.timer = setInterval(() => { if (!document.hidden) healthLoad(true); }, 15000); }
     if (name === 'security') { secLoad(false); SEC.timer = setInterval(() => secLoad(true), 10000); }
 }
 document.querySelectorAll('#own-tabs button').forEach(b => b.addEventListener('click', () => ownTab(b.dataset.tab)));
+document.querySelectorAll('#own-groups button').forEach(b => b.addEventListener('click', () => { const g = b.dataset.group; ownTab(OWN_LAST[g] || document.querySelector('#own-tabs button[data-group="' + g + '"]').dataset.tab); }));
 function ownOpts(list, empty) {
     return '<option value="">' + empty + '</option>' + list.map(x => '<option value="' + x.id + '">' + escapeHtml(x.name) + '</option>').join('');
 }
