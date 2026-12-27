@@ -325,3 +325,7 @@ html[data-design="charcoal"] button, html[data-design="charcoal"] a, html[data-d
   html[data-design="charcoal"]:root { --glass-blur: blur(16px) saturate(160%); }
   html[data-design="charcoal"] .modal-card { -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%); }
 }
+
+/* Owner Panel lists: a small, even gap between the buttons at the end of a row (Get invite / Block). They already stack, so this only adds the space and keeps the row as it was */
+html[data-design="charcoal"] .own-list-item > span:last-child { display: flex; flex-direction: column; gap: 6px; }
+html[data-design="charcoal"] .own-list-item > span:last-child .btn-glass { margin: 0; }
