@@ -2157,25 +2157,52 @@ async function refreshUsage() {
 }
 
 // ---------- points page ----------
+// The last answer is kept in memory: coming back to My Points shows it at once and refreshes it quietly.
+// (Fetching it a moment early, on hover or touch of the menu button, hides most of the waiting too.)
+const PTS = {data: null, at: 0, inflight: null};
+function pointsRender(d) {
+    document.getElementById('points-balance').textContent = d.points.toLocaleString() + ' pts';
+    document.getElementById('points-board').innerHTML = d.leaderboard.length
+        ? d.leaderboard.map((r, i) => `<div class="lb-row ${r.you ? 'you' : ''}"><span>${i + 1}. <span class="${r.color ? 'nc-' + escapeHtml(r.color) : ''}">${escapeHtml(r.name)}</span></span><span>${r.points.toLocaleString()} pts</span></div>`).join('')
+        : '<p style="color:var(--text-sub);">No one has points yet.</p>';
+    document.getElementById('points-shop').innerHTML = d.shop.length
+        ? d.shop.map(i => `<div class="lb-row"><span>${escapeHtml(i.name)}<br><small style="color:var(--text-sub);">${escapeHtml(i.reward)} \u2022 ${escapeHtml(i.stock)}</small></span><span>${i.your_price !== i.price ? `<s class="sale-was">${i.price.toLocaleString()}</s>${i.your_price.toLocaleString()}` : i.price.toLocaleString()} pts${i.sale_percent > 0 ? `<span class="sale-tag">-${i.sale_percent}%</span>` : ''}</span></div>`).join('')
+        : '<p style="color:var(--text-sub);">The shop is empty right now.</p>';
+}
+function pointsFetch() {
+    if (PTS.inflight) return PTS.inflight;                          // one request at a time, shared by whoever asks
+    PTS.inflight = fetch('/api/points').then(async res => {
+        const d = await res.json();
+        if (!res.ok || !d.success) throw new Error(d.error || 'Could not load points.');
+        PTS.data = d; PTS.at = Date.now();
+        return d;
+    }).finally(() => { PTS.inflight = null; });
+    return PTS.inflight;
+}
+function pointsPrefetch() {
+    if (Date.now() - PTS.at < 15000 || PTS.inflight) return;        // fresh enough, or already on its way
+    pointsFetch().catch(() => {});
+    if (!COS.data) loadCosmetics();
+}
 async function openPoints() {
     navigateTo('page-points');
-    document.getElementById('points-balance').textContent = '...';
+    const hadData = !!PTS.data;
+    if (hadData) pointsRender(PTS.data); else document.getElementById('points-balance').textContent = '...';
+    if (COS.data) cosRender();
     loadCosmetics();
+    if (hadData && Date.now() - PTS.at < 5000) return;              // just refreshed a moment ago
     try {
-        const res = await fetch('/api/points');
-        const d = await res.json();
-        if (!res.ok || !d.success) { document.getElementById('points-balance').textContent = '-'; alert(d.error || 'Could not load points.'); return; }
-        document.getElementById('points-balance').textContent = d.points.toLocaleString() + ' pts';
-        document.getElementById('points-board').innerHTML = d.leaderboard.length
-            ? d.leaderboard.map((r, i) => `<div class="lb-row ${r.you ? 'you' : ''}"><span>${i + 1}. <span class="${r.color ? 'nc-' + escapeHtml(r.color) : ''}">${escapeHtml(r.name)}</span></span><span>${r.points.toLocaleString()} pts</span></div>`).join('')
-            : '<p style="color:var(--text-sub);">No one has points yet.</p>';
-        document.getElementById('points-shop').innerHTML = d.shop.length
-            ? d.shop.map(i => `<div class="lb-row"><span>${escapeHtml(i.name)}<br><small style="color:var(--text-sub);">${escapeHtml(i.reward)} \u2022 ${escapeHtml(i.stock)}</small></span><span>${i.your_price !== i.price ? `<s class="sale-was">${i.price.toLocaleString()}</s>${i.your_price.toLocaleString()}` : i.price.toLocaleString()} pts${i.sale_percent > 0 ? `<span class="sale-tag">-${i.sale_percent}%</span>` : ''}</span></div>`).join('')
-            : '<p style="color:var(--text-sub);">The shop is empty right now.</p>';
+        pointsRender(await pointsFetch());
     } catch (e) {
-        alert('Could not reach the server. Please try again.');
+        if (!hadData) { document.getElementById('points-balance').textContent = '-'; alert(e && e.message && e.message !== 'Failed to fetch' ? e.message : 'Could not reach the server. Please try again.'); }
     }
 }
+(function () {                                                      // wake the data up as the finger or mouse arrives at the button, and once when the page is ready
+    const btn = document.querySelector('#shell-nav [data-go="page-points"]');
+    if (!btn) return;
+    ['pointerenter', 'touchstart', 'focus'].forEach(ev => btn.addEventListener(ev, pointsPrefetch, {passive: true}));
+    (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => pointsPrefetch());
+})();
 
 // ---------- cosmetics shop (themes and name colors) ----------
 let COS = {data: null, busy: false, busyId: '', previewTimer: null};
@@ -2190,6 +2217,7 @@ async function loadCosmetics() {
         if (!res.ok || !d.success) { cosMsg(d.error || 'Could not load the shop.', 'err'); return; }
         COS.data = d;
         document.getElementById('points-balance').textContent = d.points.toLocaleString() + ' pts';
+        if (PTS.data) PTS.data.points = d.points;
         cosApplySkin(d.equipped.skin);
         cosRender();
     } catch (e) { cosMsg('Could not reach the server.', 'err'); }

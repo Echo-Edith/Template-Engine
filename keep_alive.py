@@ -744,6 +744,52 @@ def _equipped(uid: str) -> dict:
     return {"skin": skin or "", "name_color": color or ""}
 
 
+def _web_users_many(ids: list) -> dict:
+    """One database read for several people (the page used to ask once per person)."""
+    out = {}
+    ids = [str(i) for i in ids]
+    if db_web_users is not None and ids:
+        try:
+            for doc in db_web_users.find({"_id": {"$in": ids}}):
+                out[str(doc["_id"])] = doc
+        except Exception as e:
+            print(f"[Web Users Batch Error] {e}")
+    else:
+        for i in ids:
+            if i in LOCAL_WEB_USERS:
+                out[i] = LOCAL_WEB_USERS[i]
+    return out
+
+
+def _equipped_from(doc: dict) -> dict:
+    doc = doc or {}
+    owned = set(doc.get("owned") or [])
+    skin = doc.get("skin") if f"skin:{doc.get('skin')}" in owned else ""
+    color = doc.get("name_color") if f"color:{doc.get('name_color')}" in owned else ""
+    return {"skin": skin or "", "name_color": color or ""}
+
+
+def _names_for(ids: list, docs: dict) -> dict:
+    """Name per person: the name saved on their website account first, then the memory, and only then Discord (all missing ones at the same time)."""
+    now = datetime.now().timestamp()
+    names, missing = {}, []
+    for i in ids:
+        saved = (docs.get(i) or {}).get("name")
+        cached = _NAME_CACHE.get(i)
+        if saved:
+            names[i] = saved
+        elif cached and cached[1] > now:
+            names[i] = cached[0]
+        else:
+            missing.append(i)
+    if missing:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(8, len(missing))) as pool:
+            for i, n in zip(missing, pool.map(_discord_name, missing)):
+                names[i] = n
+    return names
+
+
 def _name_color_of(uid: str) -> str:
     try:
         return _equipped(str(uid))["name_color"]
@@ -764,8 +810,9 @@ def api_shop_cosmetics():
             points = int((db_users.find_one({"discord_id": uid}) or {}).get("points", 0))
         except Exception as e:
             print(f"[Shop Points Error] {e}")
-    owned = set(_owned_items(uid))
-    eq = _equipped(uid)
+    me_doc = _web_user(uid) or {}
+    owned = set(me_doc.get("owned") or [])
+    eq = _equipped_from(me_doc)
     items = []
     for it in shop_items.catalog():
         it = dict(it)
@@ -773,7 +820,7 @@ def api_shop_cosmetics():
         it["equipped"] = (it["kind"] == "skin" and eq["skin"] == it["key"]) or (it["kind"] == "color" and eq["name_color"] == it["key"])
         items.append(it)
     return jsonify({"success": True, "points": points, "items": items, "equipped": eq,
-                    "name": (_web_user(uid) or {}).get("name") or user.get("username") or "You"})
+                    "name": me_doc.get("name") or user.get("username") or "You"})
 
 
 @app.route("/api/shop/buy", methods=["POST"])
@@ -827,6 +874,42 @@ def api_shop_equip():
     return jsonify({"success": True})
 
 
+_POINTS_SHARED = {"at": 0.0, "data": None}
+
+
+def _points_shared() -> dict:
+    """The leaderboard and the shop list look the same for everybody, so they are built once and reused for 20 seconds."""
+    now = datetime.now().timestamp()
+    if _POINTS_SHARED["data"] is not None and now - _POINTS_SHARED["at"] < 20:
+        return _POINTS_SHARED["data"]
+    board, shop = [], []
+    if db_users is not None:
+        rows = list(db_users.find({"points": {"$gt": 0}}).sort("points", -1).limit(10))
+        ids = [str(r.get("discord_id")) for r in rows]
+        docs = _web_users_many(ids)
+        names = _names_for(ids, docs)
+        for r, rid in zip(rows, ids):
+            board.append({"rid": rid, "name": names.get(rid) or f"User {rid[-4:]}", "points": int(r.get("points", 0)),
+                          "color": _equipped_from(docs.get(rid))["name_color"]})
+    load_cosmetic_prices()
+    if db_shop is not None:
+        for item in db_shop.find({}, {"_id": 0}):
+            price = int(item.get("price", 0))
+            sale_pct = shop_items.sale_percent("custom:item")
+            sale_price = shop_items.discounted(price, sale_pct)
+            stock = item.get("stock")
+            shop.append({
+                "name": item.get("name", "Item"), "price": price, "sale_price": sale_price, "sale_percent": sale_pct,
+                "discount": int(item.get("premium_discount") or 0),
+                "stock": "Unlimited" if stock is None else ("Sold out" if stock <= 0 else f"{stock} left"),
+                "reward": ("Lifetime TE Premium" if item.get("permanent") else f"{int(item.get('premium_days', 0))} days TE Premium") if item.get("reward") == "premium"
+                          else ("Discord role" if item.get("reward") == "role" else "Delivered by staff"),
+            })
+        shop.sort(key=lambda i: (i["price"], i["name"].lower()))
+    _POINTS_SHARED.update({"at": now, "data": {"board": board, "shop": shop}})
+    return _POINTS_SHARED["data"]
+
+
 @app.route("/api/points")
 def api_points():
     user = session.get("user")
@@ -834,30 +917,20 @@ def api_points():
         return jsonify({"success": False, "error": "Please log in with Discord first."}), 401
     uid = str(user["id"])
     premium = is_user_premium(uid)
-    points, board, shop = 0, [], []
+    points = 0
     try:
         if db_users is not None:
             doc = db_users.find_one({"discord_id": uid}) or {}
             points = int(doc.get("points", 0))
-            for row in db_users.find({"points": {"$gt": 0}}).sort("points", -1).limit(10):
-                rid = str(row.get("discord_id"))
-                board.append({"name": _discord_name(rid), "points": int(row.get("points", 0)), "you": rid == uid, "color": _name_color_of(rid)})
-        load_cosmetic_prices()
-        if db_shop is not None:
-            for item in db_shop.find({}, {"_id": 0}):
-                price = int(item.get("price", 0))
-                discount = int(item.get("premium_discount") or 0)
-                sale_pct = shop_items.sale_percent("custom:item")
-                sale_price = shop_items.discounted(price, sale_pct)
-                your_price = max(1, round(sale_price * (100 - discount) / 100)) if (premium and discount > 0) else sale_price
-                stock = item.get("stock")
-                shop.append({
-                    "name": item.get("name", "Item"), "price": price, "sale_price": sale_price, "sale_percent": sale_pct, "your_price": your_price, "discount": discount,
-                    "stock": "Unlimited" if stock is None else ("Sold out" if stock <= 0 else f"{stock} left"),
-                    "reward": ("Lifetime TE Premium" if item.get("permanent") else f"{int(item.get('premium_days', 0))} days TE Premium") if item.get("reward") == "premium"
-                              else ("Discord role" if item.get("reward") == "role" else "Delivered by staff"),
-                })
-            shop.sort(key=lambda i: (i["price"], i["name"].lower()))
+        shared = _points_shared()
+        board = [dict(r, you=(r["rid"] == uid)) for r in shared["board"]]
+        for r in board:
+            r.pop("rid", None)
+        shop = []
+        for item in shared["shop"]:
+            discount = item["discount"]
+            your = max(1, round(item["sale_price"] * (100 - discount) / 100)) if (premium and discount > 0) else item["sale_price"]
+            shop.append({k: v for k, v in item.items() if k != "_sort"} | {"your_price": your})
         return jsonify({"success": True, "points": points, "premium": premium, "leaderboard": board, "shop": shop})
     except Exception as e:
         print(f"[Points Page Error] {e}")
