@@ -2269,7 +2269,7 @@ async function openPoints() {
     }
 }
 (function () {                                                      // wake the data up as the finger or mouse arrives at the button, and once when the page is ready
-    const btn = document.querySelector('#shell-nav [data-go="page-points"]');
+    const btn = document.getElementById('shell-burger');           // the menu button: reaching for it is the first sign of a visit to My Points
     if (!btn) return;
     ['pointerenter', 'touchstart', 'focus'].forEach(ev => btn.addEventListener(ev, pointsPrefetch, {passive: true}));
     (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => pointsPrefetch());
@@ -2473,6 +2473,7 @@ async function refreshInbox(markRead) {
             el.textContent = shownUnread;
             el.style.display = shownUnread > 0 ? 'inline-block' : 'none';
         });
+        const dot = document.getElementById('shell-burger-dot'); if (dot) dot.style.display = shownUnread > 0 ? 'block' : 'none';
         if (markRead && d.unread > 0) {
             fetch('/api/inbox/mark-read', { method: 'POST' }).catch(() => {});
         }
@@ -3222,7 +3223,27 @@ async function saleLoad() {
     }
 }
 function openSale() { navigateTo('page-sale'); saleLoad(); }
-function shellGo(pageId) { if (SHELL_OPEN[pageId]) SHELL_OPEN[pageId](); }
+function shellMenu(force) {
+    const nav = document.getElementById('shell-nav'), burger = document.getElementById('shell-burger'); if (!nav || !burger) return;
+    const open = typeof force === 'boolean' ? force : !document.documentElement.classList.contains('nav-open');
+    document.documentElement.classList.toggle('nav-open', open);
+    nav.setAttribute('aria-hidden', open ? 'false' : 'true');
+    burger.setAttribute('aria-expanded', open ? 'true' : 'false'); burger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    if (open) { if (typeof pointsPrefetch === 'function') pointsPrefetch(); }
+    if (open) setTimeout(() => { const first = nav.querySelector('button.on') || nav.querySelector('button'); if (first) first.focus({preventScroll: true}); }, 40);
+    else if (nav.contains(document.activeElement)) burger.focus({preventScroll: true});
+}
+function shellGo(pageId) { shellMenu(false); if (SHELL_OPEN[pageId]) SHELL_OPEN[pageId](); }
+document.addEventListener('keydown', e => {
+    if (!document.documentElement.classList.contains('nav-open')) return;
+    if (e.key === 'Escape') { shellMenu(false); return; }
+    if (e.key !== 'Tab') return;
+    const f = [document.getElementById('shell-burger'), ...document.querySelectorAll('#shell-nav button, #shell-nav a[href]')].filter(x => x && x.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
 
 
 // ---------- Terms of Service (an in-site page) ----------
@@ -3255,7 +3276,7 @@ let TOS_GATE_V = 0;
 async function tosGateShow() {
     const g = document.getElementById('tos-gate'); if (!g) return;
     g.classList.add('open'); document.body.classList.add('tos-locked');
-    ['panel-wrapper', 'shell-nav'].forEach(id => { const e = document.getElementById(id); if (e) e.setAttribute('inert', ''); });
+    ['panel-wrapper', 'shell-nav', 'shell-burger'].forEach(id => { const e = document.getElementById(id); if (e) e.setAttribute('inert', ''); });
     const msg = document.getElementById('tos-gate-msg'); msg.textContent = '';
     try { TOS_GATE_V = await tosFill(document.getElementById('tos-gate-body')); }
     catch (e) { document.getElementById('tos-gate-body').textContent = 'Could not load the Terms of Service. Check your connection and reload the page.'; }

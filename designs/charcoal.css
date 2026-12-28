@@ -67,12 +67,35 @@ html[data-design="charcoal"] .page { transition: none; transform: none; }
 html[data-design="charcoal"] :is(a, button, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--accent-violet); outline-offset: 2px; }
 html[data-design="charcoal"] .form-control:focus-visible { outline: none; }
 
-/* ---------- 3. menu (side rail on desktop, tab bar on phones) ---------- */
-html[data-design="charcoal"] body.has-shell { align-items: center; justify-content: center; padding: 32px 40px 32px 280px; }
-html[data-design="charcoal"] #shell-nav { display: flex; flex-direction: column; position: fixed; z-index: 60; left: 0; top: 0; bottom: 0; width: 240px; padding: 20px 12px 14px;
-  background: var(--discord-sidebar); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-  border-right: 1px solid var(--line); box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04); }
-html[data-design="charcoal"] .shell-brand { display: flex; align-items: center; gap: 10px; padding: 2px 10px 22px; }
+/* ---------- 3. menu: one hamburger button opens a drawer with every page ---------- */
+html[data-design="charcoal"] body.has-shell { align-items: center; justify-content: center; padding: 72px 40px; }
+html[data-design="charcoal"] #shell-burger { position: fixed; z-index: 80; top: calc(14px + env(safe-area-inset-top)); left: calc(14px + env(safe-area-inset-left)); display: grid; place-items: center;
+  width: 46px; height: 46px; padding: 0; border-radius: 15px; cursor: pointer; color: var(--text-title);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05)); border: 1px solid var(--line);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 22px -8px rgba(0, 0, 0, 0.7); }
+html[data-design="charcoal"] #shell-burger:hover { border-color: var(--accent-soft); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 0 1px var(--accent-soft), 0 8px 22px -8px rgba(0, 0, 0, 0.7); }
+html[data-design="charcoal"] #shell-burger:active { transform: scale(0.95); }
+html[data-design="charcoal"] #shell-burger .bars { position: relative; display: block; width: 20px; height: 14px; }
+html[data-design="charcoal"] #shell-burger .bars i { position: absolute; left: 0; right: 0; height: 2px; border-radius: 2px; background: currentColor; transition: transform 0.3s cubic-bezier(0.22, 0.9, 0.3, 1), opacity 0.2s ease, top 0.3s cubic-bezier(0.22, 0.9, 0.3, 1); }
+html[data-design="charcoal"] #shell-burger .bars i:nth-child(1) { top: 0; }
+html[data-design="charcoal"] #shell-burger .bars i:nth-child(2) { top: 6px; }
+html[data-design="charcoal"] #shell-burger .bars i:nth-child(3) { top: 12px; }
+html.nav-open #shell-burger .bars i:nth-child(1) { top: 6px; transform: rotate(45deg); }
+html.nav-open #shell-burger .bars i:nth-child(2) { opacity: 0; transform: scaleX(0.3); }
+html.nav-open #shell-burger .bars i:nth-child(3) { top: 6px; transform: rotate(-45deg); }
+html[data-design="charcoal"] #shell-burger .burger-dot { position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; padding: 0; border-radius: 50%; background: #f43f5e; box-shadow: 0 0 0 2px #2a2b30; }
+html.nav-open #shell-burger .burger-dot { display: none !important; }
+html[data-design="charcoal"] #shell-scrim { position: fixed; inset: 0; z-index: 55; background: rgba(6, 7, 9, 0.6); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  opacity: 0; visibility: hidden; transition: opacity 0.28s ease, visibility 0s linear 0.28s; }
+html.nav-open #shell-scrim { opacity: 1; visibility: visible; transition: opacity 0.28s ease; }
+html[data-design="charcoal"] #shell-nav { display: flex; flex-direction: column; position: fixed; z-index: 70; left: 0; top: 0; bottom: 0; width: min(300px, 86vw); overflow-y: auto; overscroll-behavior: contain;
+  padding: calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  background: rgba(24, 25, 28, 0.9); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border-right: 1px solid var(--line); box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04);
+  transform: translateX(-104%); visibility: hidden; transition: transform 0.32s cubic-bezier(0.22, 0.9, 0.3, 1), visibility 0s linear 0.32s; }
+html.nav-open[data-design="charcoal"] #shell-nav { transform: none; visibility: visible; box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04), 28px 0 60px -10px rgba(0, 0, 0, 0.6); transition: transform 0.32s cubic-bezier(0.22, 0.9, 0.3, 1); }
+html[data-design="charcoal"] .shell-brand { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 10px 0 58px; margin-bottom: 14px; }
 html[data-design="charcoal"] .shell-logo { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: linear-gradient(180deg, var(--accent-violet), var(--accent-purple)); color: var(--on-accent); font-weight: 700; font-size: 0.8rem; letter-spacing: -0.02em; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 4px 12px -2px var(--accent-purple-glow); }
 html[data-design="charcoal"] .shell-name { font-weight: 600; font-size: 0.95rem; letter-spacing: -0.01em; color: var(--text-title); }
 html[data-design="charcoal"] .shell-links, html[data-design="charcoal"] .shell-foot { display: flex; flex-direction: column; gap: 2px; }
@@ -84,7 +107,7 @@ html[data-design="charcoal"] #shell-nav button:hover, html[data-design="charcoal
 html[data-design="charcoal"] #shell-nav button:active, html[data-design="charcoal"] #shell-nav a:active { background: var(--accent-soft); }
 html[data-design="charcoal"] #shell-nav button.on { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), var(--accent-soft-2)); color: var(--text-title); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px var(--accent-soft); }
 html[data-design="charcoal"] #shell-nav button.on i { color: var(--accent-violet); }
-html[data-design="charcoal"] #shell-nav button.on::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 2px; border-radius: 0 2px 2px 0; background: var(--accent-purple); }
+html[data-design="charcoal"] #shell-nav button.on::before { content: ""; position: absolute; left: -10px; top: 8px; bottom: 8px; width: 2px; border-radius: 0 2px 2px 0; background: var(--accent-purple); }
 html[data-design="charcoal"] #shell-nav .inbox-badge { margin-left: auto; }
 
 /* ---------- 4. the panel and headings ---------- */
@@ -197,36 +220,23 @@ html[data-design="charcoal"] .own-stat div { text-align: left; }
 
 /* ---------- 9. every screen size ----------
    Big screens: the card stays centered and grows a little.
-   Tablets and phones (up to 920px): the menu becomes a tab bar and the card centers in the space above it.
-   Small phones: tighter spacing, 16px inputs (so iPhones don't zoom in), and a smaller tab bar. */
+   Tablets and phones (up to 920px): tighter spacing, and the card stays centered under the menu button.
+   Small phones: tighter spacing, and 16px inputs (so iPhones don't zoom in). */
 @media (min-width: 1500px) {
-  html[data-design="charcoal"] body.has-shell { padding-left: 300px; }
-  html[data-design="charcoal"] #shell-nav { width: 260px; }
   html[data-design="charcoal"] body.has-shell #panel-wrapper { max-width: 960px; }
   html[data-design="charcoal"] body.has-shell #panel-wrapper.layout-mode { max-width: 1200px; }
 }
 @media (min-width: 921px) and (max-width: 1100px) {
-  html[data-design="charcoal"] body.has-shell { padding: 28px 24px 28px 224px; }
-  html[data-design="charcoal"] #shell-nav { width: 200px; }
   html[data-design="charcoal"] #panel-wrapper { padding: 30px 28px; }
 }
 @media (max-width: 920px) {
-  html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding: 16px 14px calc(88px + env(safe-area-inset-bottom)); padding-left: calc(14px + env(safe-area-inset-left)); padding-right: calc(14px + env(safe-area-inset-right)); }
-  html[data-design="charcoal"] #shell-nav { top: auto; right: 0; bottom: 0; left: 0; width: auto; height: calc(68px + env(safe-area-inset-bottom)); flex-direction: row; align-items: stretch; padding: 6px calc(8px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); border-right: 0; border-top: 1px solid var(--line); box-shadow: 0 -8px 24px -12px rgba(0, 0, 0, 0.6); }
-  html[data-design="charcoal"] #shell-nav .shell-brand, html[data-design="charcoal"] #shell-nav .shell-foot a { display: none; }
-  html[data-design="charcoal"] .shell-links { flex-direction: row; flex: 1; gap: 2px; min-width: 0; }
-  html[data-design="charcoal"] .shell-links > * { flex: 1 1 0; min-width: 0; }
-  html[data-design="charcoal"] .shell-foot { margin: 0; padding: 0; border: 0; flex-direction: row; }
-  html[data-design="charcoal"] #shell-nav button { flex-direction: column; justify-content: center; gap: 4px; padding: 6px 2px; font-size: 0.66rem; text-align: center; min-width: 0; }
-  html[data-design="charcoal"] #shell-nav button span, html[data-design="charcoal"] #shell-nav button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  html[data-design="charcoal"] #shell-nav button.on::before { left: 24%; right: 24%; top: -6px; bottom: auto; width: auto; height: 2px; border-radius: 0 0 2px 2px; }
-  html[data-design="charcoal"] #shell-nav .inbox-badge { position: absolute; top: 2px; right: 14%; margin: 0; }
+  html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding: 68px 14px calc(56px + env(safe-area-inset-bottom)); padding-left: calc(14px + env(safe-area-inset-left)); padding-right: calc(14px + env(safe-area-inset-right)); }
   html[data-design="charcoal"] body.has-shell #panel-wrapper, html[data-design="charcoal"] body.has-shell #panel-wrapper.layout-mode { max-width: 720px; }
   html[data-design="charcoal"] #panel-wrapper, html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { padding: 30px 24px; border-radius: 28px; }
   html[data-design="charcoal"] .brand-header h1 { font-size: 1.6rem; }
 }
 @media (max-width: 520px) {
-  html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding-top: 12px; padding-left: calc(10px + env(safe-area-inset-left)); padding-right: calc(10px + env(safe-area-inset-right)); }
+  html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding-top: 66px; padding-left: calc(10px + env(safe-area-inset-left)); padding-right: calc(10px + env(safe-area-inset-right)); }
   html[data-design="charcoal"] #panel-wrapper, html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { padding: 26px 18px; border-radius: 26px; }
   html[data-design="charcoal"] .brand-header { margin-bottom: 20px; }
   html[data-design="charcoal"] .brand-header h1 { font-size: 1.45rem; }
@@ -235,19 +245,11 @@ html[data-design="charcoal"] .own-stat div { text-align: left; }
   html[data-design="charcoal"] .page-nav, html[data-design="charcoal"] .wz-nav { grid-template-columns: 1fr; }
   html[data-design="charcoal"] .modal-card { width: calc(100vw - 24px); max-width: none; max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 20px; }
 }
-@media (max-width: 480px) {
-  html[data-design="charcoal"] #shell-nav button, html[data-design="charcoal"] #shell-nav button span { white-space: normal; line-height: 1.1; overflow: visible; text-overflow: clip; }
-  html[data-design="charcoal"] #shell-nav button { font-size: 0.62rem; }
-}
 @media (max-width: 360px) {
-  html[data-design="charcoal"] #shell-nav button { font-size: 0.58rem; }
-  html[data-design="charcoal"] #shell-nav i { font-size: 0.82rem; }
   html[data-design="charcoal"] #panel-wrapper, html[data-design="charcoal"] body:not(.has-shell) #panel-wrapper { padding: 18px 12px; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
-  html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
-  html[data-design="charcoal"] #shell-nav { height: calc(58px + env(safe-area-inset-bottom)); }
-  html[data-design="charcoal"] #shell-nav i { display: none; }
+  html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding-top: 64px; padding-bottom: calc(52px + env(safe-area-inset-bottom)); }
 }
 /* nothing may push the page sideways */
 html[data-design="charcoal"] body { overflow-x: hidden; }
@@ -271,12 +273,8 @@ html[data-design="charcoal"] .site-foot { position: absolute; left: 0; right: 0;
   padding: 0 24px; font-size: 0.72rem; line-height: 1.5; letter-spacing: 0.01em; color: var(--text-sub); opacity: 0.75; text-align: center; }
 html[data-design="charcoal"] .site-foot a { color: inherit; text-decoration: none; }
 html[data-design="charcoal"] .site-foot a:hover, html[data-design="charcoal"] .site-foot a:focus-visible { text-decoration: underline; text-underline-offset: 2px; opacity: 1; }
-html[data-design="charcoal"] body.has-shell .site-foot { padding-left: 280px; padding-right: 40px; }
-@media (min-width: 1500px) { html[data-design="charcoal"] body.has-shell .site-foot { padding-left: 300px; } }
-@media (min-width: 921px) and (max-width: 1100px) { html[data-design="charcoal"] body.has-shell .site-foot { padding-left: 224px; padding-right: 24px; } }
 @media (max-width: 920px) {
-  html[data-design="charcoal"] body, html[data-design="charcoal"] body.has-shell { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
-  html[data-design="charcoal"] .site-foot, html[data-design="charcoal"] body.has-shell .site-foot { bottom: calc(84px + env(safe-area-inset-bottom)); padding: 0 14px; }
+  html[data-design="charcoal"] .site-foot, html[data-design="charcoal"] body.has-shell .site-foot { bottom: calc(14px + env(safe-area-inset-bottom)); padding: 0 14px; }
 }
 
 /* "Did you add the bot?" pop-up: the Continue button is plainly gray and unclickable until the 5 second wait ends */
@@ -284,16 +282,6 @@ html[data-design="charcoal"] #bot-notice-close-btn:disabled { background: rgba(2
   border-color: var(--line) !important; box-shadow: none !important; text-shadow: none !important; filter: grayscale(1); opacity: 0.7; cursor: not-allowed; }
 html[data-design="charcoal"] #bot-notice-close-btn { transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease; }
 
-/* Small phones: seven or eight tabs share the bottom bar, so the labels get a little smaller to stay whole */
-@media (max-width: 400px) {
-  html[data-design="charcoal"] #shell-nav button { font-size: 0.58rem; padding: 6px 1px; gap: 3px; letter-spacing: -0.01em; }
-  html[data-design="charcoal"] #shell-nav button i { font-size: 0.85rem; }
-}
-@media (max-width: 340px) {
-  html[data-design="charcoal"] #shell-nav { padding-left: calc(2px + env(safe-area-inset-left)); padding-right: calc(2px + env(safe-area-inset-right)); }
-  html[data-design="charcoal"] .shell-links { gap: 0; }
-  html[data-design="charcoal"] #shell-nav button { font-size: 0.5rem; letter-spacing: -0.02em; padding-left: 0; padding-right: 0; }
-}
 html[data-design="charcoal"] .own-groups button { width: auto; border-radius: 10px; font-size: clamp(0.64rem, 3.2vw, 0.9rem); padding: 10px 2px; }
 html[data-design="charcoal"] .own-groups button.on { background: var(--accent-purple) !important; color: var(--on-accent) !important; border-color: var(--accent-purple) !important; }
 
@@ -314,7 +302,6 @@ html[data-design="charcoal"] button, html[data-design="charcoal"] a, html[data-d
   html[data-design="charcoal"] .tpl-card, html[data-design="charcoal"] .wn-item { animation: te-fade 0.24s ease both; }
   html[data-design="charcoal"] .own-toast { transition: opacity 0.25s ease, transform 0.32s cubic-bezier(0.22, 0.9, 0.3, 1); }
   html[data-design="charcoal"] .wz-opt, html[data-design="charcoal"] .perm-item-inline { transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.2s ease; }
-  html[data-design="charcoal"] #shell-nav [data-go], html[data-design="charcoal"] .own-tabs button, html[data-design="charcoal"] .own-groups button { transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.22s ease, filter 0.18s ease, transform 0.16s cubic-bezier(0.22, 0.8, 0.3, 1); }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   html[data-design="charcoal"] .btn-glass:hover:not(:disabled):not(:active) { transform: translateY(-1px); }
