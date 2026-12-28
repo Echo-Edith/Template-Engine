@@ -1440,6 +1440,7 @@ body.tos-locked { overflow: hidden; }
 input[type="datetime-local"], input[type="date"], input[type="time"] { display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; -webkit-appearance: none; appearance: none; min-height: 46px; }
 input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value { text-align: left; min-width: 0; }
 @media (max-width: 560px) { .own-row > label.grow { flex: 1 1 100%; } }
+.st-off { opacity: .45; filter: grayscale(.6); pointer-events: none; user-select: none; }
 .own-toast { position:fixed; left:50%; bottom:18px; transform:translate(-50%, 24px); width:min(calc(100vw - 24px), 520px); z-index:9999;
   display:flex; gap:12px; align-items:flex-start; padding:12px 14px 12px 12px; background:var(--panel-bg); color:var(--text-title);
   border:2px solid var(--panel-border); border-left:8px solid var(--toast-c, var(--accent-purple)); box-shadow:5px 5px 0 rgba(0,0,0,.4);
@@ -1501,7 +1502,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <div class="editor-card">
 <div class="label-heading">Server</div>
 <select class="form-control" id="st-guild" onchange="stFillChannels()"></select>
-<p class="own-note" id="st-empty" hidden>No server is switched on yet. Ask the owner to add one in the Owner Panel, under Members, Staff panel.</p>
+<p class="own-note" id="st-empty" hidden>No server is switched on yet, so the tools below are paused. {% if is_owner %}Tick a server under Members, Staff panel in the Owner Panel.</p><div class="own-row" id="st-empty-go" hidden><button class="btn-glass" type="button" onclick="openOwner(); ownTab('staff')"><i class="fa-solid fa-gear"></i> Choose servers</button></div>{% else %}Ask the owner to switch one on in the Owner Panel, under Members, Staff panel.</p>{% endif %}
 </div>
 <div id="st-tools">
 <div class="editor-card">
@@ -4104,7 +4105,9 @@ function stRender() {
     sel.innerHTML = ST.data.guilds.map(g => '<option value="' + g.id + '">' + escapeHtml(g.name) + '</option>').join('');
     if (keep && ST.data.guilds.some(g => g.id === keep)) sel.value = keep;
     const none = !ST.data.guilds.length;
-    document.getElementById('st-empty').hidden = !none; sel.hidden = none; document.getElementById('st-tools').hidden = none;
+    document.getElementById('st-empty').hidden = !none; const go = document.getElementById('st-empty-go'); if (go) go.hidden = !none;
+    sel.hidden = none; const tools = document.getElementById('st-tools'); tools.hidden = false; tools.classList.toggle('st-off', none);
+    if (none) tools.setAttribute('inert', ''); else tools.removeAttribute('inert');
     stFillChannels();
 }
 function stFillChannels() {
