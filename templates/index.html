@@ -559,9 +559,13 @@ box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
 box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.5);
 }
 
-.btn-glass.is-loading { position: relative; cursor: wait; }
-.btn-glass.is-loading::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -2px;
-  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btn-spin 0.7s linear infinite; }
+.btn-glass { overflow-wrap: normal; word-break: normal; }           /* a label wraps between words, never inside one */
+/* A busy button keeps its exact size: the label stays in place but is hidden, and a spinner sits in the middle. Nothing next to it moves. */
+.btn-glass.is-loading { position: relative; cursor: wait; pointer-events: none; color: transparent !important; text-shadow: none !important; }
+.btn-glass.is-loading > * { visibility: hidden; }
+.btn-glass.is-loading:disabled { opacity: 0.9; }
+.btn-glass.is-loading::before { content: ""; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+  border: 2px solid rgba(255, 255, 255, 0.28); border-top-color: #fff; border-radius: 50%; animation: btn-spin 0.7s linear infinite; }
 @keyframes btn-spin { to { transform: rotate(360deg); } }
 .btn-glass:disabled {
 opacity: 0.5;
@@ -2299,13 +2303,13 @@ function cosButtons(it, d) {
     const load = mine ? ' is-loading' : '';
     if (it.owned) {
         return it.equipped
-            ? `<button class="btn-glass btn-secondary-link${load}"${off} onclick="cosEquip('${it.kind}','','${it.id}')">${mine ? 'Working...' : 'Unequip'}</button>`
-            : `<button class="btn-glass${load}"${off} onclick="cosEquip('${it.kind}','${it.key}','${it.id}')">${mine ? 'Working...' : 'Equip'}</button>`;
+            ? `<button class="btn-glass btn-secondary-link${load}"${off} onclick="cosEquip('${it.kind}','','${it.id}')">Unequip</button>`
+            : `<button class="btn-glass${load}"${off} onclick="cosEquip('${it.kind}','${it.key}','${it.id}')">Equip</button>`;
     }
     const missing = it.price - d.points;
     const buy = missing > 0
         ? `<button class="btn-glass btn-secondary-link" disabled title="Need ${missing} more">Need ${missing.toLocaleString()}</button>`
-        : `<button class="btn-glass${load}"${off} onclick="cosBuy('${it.id}')">${mine ? 'Buying...' : 'Buy'}</button>`;
+        : `<button class="btn-glass${load}"${off} onclick="cosBuy('${it.id}')">Buy</button>`;
     return (it.kind === 'skin' ? `<button class="btn-glass btn-secondary-link"${off} onclick="cosPreview('${it.key}')">Preview</button>` : '') + buy;
 }
 function cosRender() {
@@ -3223,6 +3227,39 @@ async function saleLoad() {
     }
 }
 function openSale() { navigateTo('page-sale'); saleLoad(); }
+(function () {
+    let last = null;                                                  // the button that was just pressed, and how big it was
+    const timers = new WeakMap(), saved = new WeakMap();
+    const PROPS = ['width', 'height', 'boxSizing', 'flex', 'overflow', 'whiteSpace', 'minWidth', 'maxWidth'];
+    const disarm = b => {
+        clearTimeout(timers.get(b)); timers.delete(b);
+        const prev = saved.get(b);
+        if (prev) { PROPS.forEach((p, i) => { b.style[p] = prev[i]; }); saved.delete(b); b.classList.remove('is-loading'); b.removeAttribute('aria-busy'); }
+    };
+    const arm = b => {
+        if (saved.has(b) || b.classList.contains('is-loading')) return;
+        const size = last;
+        saved.set(b, PROPS.map(p => b.style[p]));                     // freeze the size now, before any new label can reshape the row
+        Object.assign(b.style, {boxSizing: 'border-box', width: size.w + 'px', minWidth: size.w + 'px', maxWidth: size.w + 'px', height: size.h + 'px', flex: '0 0 auto', overflow: 'hidden', whiteSpace: 'nowrap'});
+        timers.set(b, setTimeout(() => {                              // quick actions finish before this and never flash a spinner
+            timers.delete(b);
+            if (!b.isConnected || !b.disabled) return;
+            b.classList.add('is-loading'); b.setAttribute('aria-busy', 'true');
+        }, 350));
+    };
+    document.addEventListener('click', e => {
+        const b = e.target.closest && e.target.closest('button.btn-glass');
+        if (b && !b.disabled) { const r = b.getBoundingClientRect(); last = {b, t: Date.now(), w: r.width, h: r.height}; }
+    }, true);
+    new MutationObserver(list => {
+        for (const m of list) {
+            const b = m.target;
+            if (!b.matches || !b.matches('button.btn-glass')) continue;
+            if (!b.disabled) disarm(b);
+            else if (last && last.b === b && Date.now() - last.t < 1500) arm(b);
+        }
+    }).observe(document.body, {attributes: true, attributeFilter: ['disabled'], subtree: true});
+})();
 function shellMenu(force) {
     const nav = document.getElementById('shell-nav'), burger = document.getElementById('shell-burger'); if (!nav || !burger) return;
     const open = typeof force === 'boolean' ? force : !document.documentElement.classList.contains('nav-open');
