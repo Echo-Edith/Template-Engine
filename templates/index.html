@@ -1481,6 +1481,57 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 .hl-tbl td { padding:4px 6px; border-bottom:1px dashed var(--glass-inner-border); } .hl-tbl td:nth-child(n+2) { text-align:right; white-space:nowrap; color:var(--text-sub); }
 </style>
 {% endif %}
+{% if tier %}
+<div id="page-staff" class="page">
+<style>
+.st-case { display:flex; gap:10px; justify-content:space-between; align-items:flex-start; border:1px solid var(--card-border); border-radius:12px; padding:10px 12px; margin-top:8px; background: var(--card-bg); text-align:left; }
+.st-case b { font-size:0.9rem; } .st-case small { display:block; color: var(--text-sub); margin-top:2px; word-break:break-word; }
+.st-case button { flex:none; width:auto; padding:8px 12px; }
+.st-lock-state { display:flex; align-items:center; gap:8px; font-weight:600; margin-bottom:10px; text-align:left; }
+.st-lock-state i { color: var(--accent-green); } .st-lock-state.on i { color: var(--accent-red); }
+</style>
+<div class="brand-header"><h1>Staff panel</h1><p>Moderate through the bot and lock the website. What you do here is recorded.</p></div>
+<div class="editor-card">
+<div class="label-heading">Website lockdown</div>
+<div id="st-lock-state" class="st-lock-state"><i class="fa-solid fa-lock-open"></i><span>Loading...</span></div>
+<label class="own-note">Message visitors will see<input class="form-control" id="st-lock-msg" maxlength="300" placeholder="Back in a few minutes (empty = the default message)"></label>
+<div class="own-row"><button class="btn-glass" id="st-lock" onclick="stLock(true)"><i class="fa-solid fa-lock"></i> Lock the website</button><button class="btn-glass btn-secondary-link" id="st-unlock" onclick="stLock(false)"><i class="fa-solid fa-lock-open"></i> Unlock</button></div>
+<p class="own-note">While it is locked, visitors see a lock screen. Staff and the owner still get in. This is the same switch as the owner's Maintenance mode, so the bot also pauses its commands for normal members.</p>
+</div>
+<div class="editor-card">
+<div class="label-heading">Server</div>
+<select class="form-control" id="st-guild" onchange="stFillChannels()"></select>
+<p class="own-note" id="st-empty" hidden>No server is switched on yet. Ask the owner to add one in the Owner Panel, under Members, Staff panel.</p>
+</div>
+<div id="st-tools">
+<div class="editor-card">
+<div class="label-heading">Moderate a member</div>
+<label class="own-note">Discord ID of the person<input class="form-control" id="st-user" inputmode="numeric" maxlength="21" placeholder="For example 123456789012345678"></label>
+<label class="own-note">What to do<select class="form-control" id="st-action" onchange="stActionFields()">
+<option value="warn">Warn</option><option value="mute">Mute</option><option value="unmute">Unmute</option><option value="kick">Kick</option><option value="ban">Ban</option><option value="unban">Unban</option></select></label>
+<label class="own-note" id="st-dur-wrap" hidden>How long (1s to 28d)<input class="form-control" id="st-dur" maxlength="10" placeholder="10m, 2h or 1d"></label>
+<label class="own-note" id="st-days-wrap" hidden>Delete their messages from the last<select class="form-control" id="st-days"><option value="0">0 days</option><option value="1">1 day</option><option value="2">2 days</option><option value="3">3 days</option><option value="7">7 days</option></select></label>
+<label class="own-note" id="st-reason-wrap">Reason (saved in the log and shown to them)<input class="form-control" id="st-reason" maxlength="500" placeholder="Why"></label>
+<label class="own-note" id="st-note-wrap">Message for them (optional, sent in their DM)<input class="form-control" id="st-note" maxlength="500"></label>
+<div class="own-row"><button class="btn-glass" id="st-mod-go" onclick="stMod()"><i class="fa-solid fa-gavel"></i> Do it</button></div>
+<p class="own-note">They are never told who did it. Server owners, administrators, other staff and members above the bot cannot be moderated here.</p>
+</div>
+<div class="editor-card">
+<div class="label-heading">Channel</div>
+<label class="own-note">Channel<select class="form-control" id="st-chan"></select></label>
+<label class="own-note">What to do<select class="form-control" id="st-chan-action" onchange="document.getElementById('st-chan-dur-wrap').hidden = this.value !== 'slowmode'">
+<option value="lock">Lock (nobody can write)</option><option value="unlock">Unlock</option><option value="slowmode">Slowmode</option></select></label>
+<label class="own-note" id="st-chan-dur-wrap" hidden>Slowmode time (1s to 6h, or off)<input class="form-control" id="st-chan-dur" maxlength="10" placeholder="5s, 2m, 1h or off"></label>
+<div class="own-row"><button class="btn-glass" onclick="stChannel()"><i class="fa-solid fa-hashtag"></i> Do it</button></div>
+</div>
+<div class="editor-card">
+<div class="label-heading">Cases</div>
+<div class="own-row"><input class="form-control" id="st-case-user" inputmode="numeric" maxlength="21" placeholder="Discord ID of the person"><button class="btn-glass own-small" onclick="stCases()"><i class="fa-solid fa-magnifying-glass"></i> Look up</button></div>
+<div id="st-cases" class="own-note"></div>
+</div>
+</div>
+</div>
+{% endif %}
 {% if is_owner %}
 <!-- PAGE: OWNER PANEL (only the owner gets this HTML at all) -->
 <div id="page-owner" class="page">
@@ -1502,6 +1553,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <button class="btn-glass btn-secondary-link" data-group="members" data-tab="blocked" hidden>Blocked</button>
 <button class="btn-glass btn-secondary-link" data-group="members" data-tab="security" hidden>Security</button>
 <button class="btn-glass btn-secondary-link" data-group="members" data-tab="codes" hidden>Promo codes</button>
+<button class="btn-glass btn-secondary-link" data-group="members" data-tab="staff" hidden>Staff panel</button>
 <button class="btn-glass btn-secondary-link" data-group="website" data-tab="updates" hidden>Updates</button>
 <button class="btn-glass btn-secondary-link" data-group="website" data-tab="shop" hidden>Shop and sales</button>
 <button class="btn-glass btn-secondary-link" data-group="website" data-tab="rules" hidden>Builds and rules</button>
@@ -1563,6 +1615,19 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <div class="own-row"><label style="flex:0 0 auto;"><input type="checkbox" id="own-ml-on" checked> On</label><button class="btn-glass" onclick="ownMsgLog()">Save message log</button></div></div>
 </div>
 
+<div class="own-sec" id="own-staff">
+<div class="editor-card">
+<div class="label-heading">Servers staff can moderate</div>
+<p class="own-note" style="margin-top:0;">Staff can only moderate in the servers ticked here. The bot checks again before it does anything. If none are ticked, the Staff panel can still lock the website.</p>
+<div id="sp-list" class="own-note">Loading...</div>
+<div class="own-row"><input class="form-control" id="sp-extra" inputmode="numeric" maxlength="21" placeholder="Another server ID (if the bot has not listed it)"><button class="btn-glass btn-secondary-link own-small" onclick="spAdd()">Add</button></div>
+<div class="own-row"><button class="btn-glass" onclick="spSave()"><i class="fa-solid fa-floppy-disk"></i> Save</button></div>
+</div>
+<div class="editor-card">
+<div class="label-heading">What staff did recently</div>
+<div id="sp-log" class="own-note">Loading...</div>
+</div>
+</div>
 <div class="own-sec" id="own-codes">
 <div class="editor-card"><div class="label-heading">Create a code</div>
 <div class="own-row"><input class="form-control" id="own-c-code" placeholder="CODE (3-32 letters, numbers, - _)" maxlength="32"><input class="form-control" id="own-c-pts" type="number" min="0" placeholder="Points"></div>
@@ -3095,7 +3160,7 @@ async function tdSaveWr() {
 }
 
 const SHELL_OPEN = {'page-landing': () => navigateTo('page-landing'), 'page-templates': () => openTemplates(), 'page-history': () => openHistory(),
-    'page-points': () => openPoints(), 'page-sale': () => openSale(), 'page-inbox': () => openInbox(), 'page-tickets': () => openTickets(), 'page-owner': () => openOwner()};
+    'page-points': () => openPoints(), 'page-sale': () => openSale(), 'page-inbox': () => openInbox(), 'page-tickets': () => openTickets(), 'page-owner': () => openOwner(), 'page-staff': () => openStaff()};
 
 // ---------- Sales page ----------
 const SALE = {data: null, skew: 0, timer: null};
@@ -3994,6 +4059,125 @@ async function livePoll() {
 setInterval(() => { if (!document.hidden) livePoll(); }, 6000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) livePoll(); });
 </script>
+{% if tier %}
+<div id="st-toast" class="own-toast" role="status" aria-live="polite"><i class="t-icon fa-solid"></i><div class="t-body"><div class="t-title"></div><div class="t-text"></div></div><button class="t-x" onclick="ownToastHide()" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
+<script>
+// ---------- Staff panel (staff and the owner) ----------
+let ST_TOAST_TIMER = null;
+function stMsg(text, ok, working) {
+    const el = document.getElementById('st-toast');
+    const state = working ? 'work' : (ok ? 'ok' : 'err');
+    el.className = 'own-toast show ' + state;
+    el.querySelector('.t-icon').className = 't-icon fa-solid ' + (working ? 'fa-spinner fa-spin' : (ok ? 'fa-circle-check' : 'fa-circle-exclamation'));
+    el.querySelector('.t-title').textContent = working ? 'Working' : (ok ? 'Done' : 'Problem');
+    el.querySelector('.t-text').textContent = text;
+    clearTimeout(ST_TOAST_TIMER);
+    if (!working) ST_TOAST_TIMER = setTimeout(stToastHide, ok ? 5000 : 9000);
+}
+function stToastHide() { document.getElementById('st-toast').classList.remove('show'); }
+async function stApi(url, body) {
+    const opt = body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {};
+    const r = await fetch(url, opt);
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok && !j.error) j.error = 'Error ' + r.status;
+    return j;
+}
+const ST = {data: null};
+function stGuildId() { return document.getElementById('st-guild').value; }
+function openStaff() { navigateTo('page-staff'); stActionFields(); stLoad(); }
+async function stLoad() {
+    const j = await stApi('/api/staff/overview');
+    if (!j.success) { stMsg(j.error || 'Could not load the Staff panel.', false); return; }
+    ST.data = j; stRender();
+}
+function stRender() {
+    const L = ST.data.lockdown, state = document.getElementById('st-lock-state');
+    state.classList.toggle('on', !!L.on);
+    state.querySelector('i').className = 'fa-solid ' + (L.on ? 'fa-lock' : 'fa-lock-open');
+    state.querySelector('span').textContent = L.auto ? 'The security system locked the website automatically. Only the owner can lift it.'
+        : L.on ? 'The website is locked' + (L.by ? ' by ' + L.by : '') + (L.at ? ', ' + new Date(L.at * 1000).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}) : '') + '.'
+        : 'The website is open.';
+    if (L.on && !document.getElementById('st-lock-msg').value) document.getElementById('st-lock-msg').value = L.message || '';
+    document.getElementById('st-lock').disabled = !!L.on;
+    document.getElementById('st-unlock').disabled = !L.on || !!L.auto;
+    const sel = document.getElementById('st-guild'), keep = sel.value;
+    sel.innerHTML = ST.data.guilds.map(g => '<option value="' + g.id + '">' + escapeHtml(g.name) + '</option>').join('');
+    if (keep && ST.data.guilds.some(g => g.id === keep)) sel.value = keep;
+    const none = !ST.data.guilds.length;
+    document.getElementById('st-empty').hidden = !none; sel.hidden = none; document.getElementById('st-tools').hidden = none;
+    stFillChannels();
+}
+function stFillChannels() {
+    const g = ST.data && ST.data.guilds.find(x => x.id === stGuildId());
+    document.getElementById('st-chan').innerHTML = g && g.channels.length ? g.channels.map(c => '<option value="' + c.id + '"># ' + escapeHtml(c.name) + '</option>').join('') : '<option value="">No channels listed yet</option>';
+    document.getElementById('st-cases').innerHTML = '';
+}
+function stActionFields() {
+    const a = document.getElementById('st-action').value;
+    document.getElementById('st-dur-wrap').hidden = a !== 'mute';
+    document.getElementById('st-days-wrap').hidden = a !== 'ban';
+    document.getElementById('st-reason-wrap').hidden = a === 'unmute' || a === 'unban';
+    document.getElementById('st-note-wrap').hidden = a === 'unban';
+}
+async function stLock(on) {
+    if (on && !confirm('Lock the website? Visitors will see a lock screen. Staff and the owner still get in.')) return;
+    stMsg('Saving...', true, true);
+    const j = await stApi('/api/staff/lockdown', {on, message: document.getElementById('st-lock-msg').value});
+    if (!j.success) { stMsg(j.error || 'Failed.', false); return; }
+    stMsg(on ? 'The website is locked.' : 'The website is unlocked.', true);
+    if (!on) document.getElementById('st-lock-msg').value = '';
+    stLoad();
+}
+async function stJob(type, params) {
+    stMsg('Sending to the bot...', true, true);
+    const j = await stApi('/api/staff/job', {type, params: Object.assign({guild_id: stGuildId()}, params)});
+    if (!j.success) { stMsg(j.error || 'Failed.', false); return null; }
+    stMsg('Waiting for the bot...', true, true);
+    for (let i = 0; i < 90; i++) {
+        await new Promise(r => setTimeout(r, i < 4 ? 350 : 700));
+        const s = await stApi('/api/staff/job/' + j.id);
+        if (s.status === 'done') return s.result || 'Done.';
+        if (s.status === 'error') { stMsg(s.result || 'The bot could not do this.', false); return null; }
+    }
+    stMsg('The bot did not answer in 45 seconds. Is the bot online?', false);
+    return null;
+}
+async function stMod() {
+    const a = document.getElementById('st-action').value, user = document.getElementById('st-user').value.trim();
+    if (!/^\d{15,21}$/.test(user)) { stMsg('Enter the Discord ID of the person (a number with 17 to 20 digits).', false); return; }
+    if ((a === 'kick' || a === 'ban') && !confirm((a === 'ban' ? 'Ban ' : 'Kick ') + user + '? They are told by DM if possible.')) return;
+    const btn = document.getElementById('st-mod-go'); btn.disabled = true;
+    try {
+        const r = await stJob('staff_mod', {action: a, user_id: user, reason: document.getElementById('st-reason').value, message: document.getElementById('st-note').value,
+            duration: document.getElementById('st-dur').value, delete_days: document.getElementById('st-days').value});
+        if (r !== null) { stMsg(r, true); document.getElementById('st-reason').value = ''; document.getElementById('st-note').value = ''; }
+    } finally { btn.disabled = false; }
+}
+async function stChannel() {
+    const ch = document.getElementById('st-chan').value, a = document.getElementById('st-chan-action').value;
+    if (!ch) { stMsg('Pick a channel.', false); return; }
+    const r = await stJob('staff_channel', {channel_id: ch, action: a, duration: document.getElementById('st-chan-dur').value});
+    if (r !== null) stMsg(r, true);
+}
+async function stCases() {
+    const user = document.getElementById('st-case-user').value.trim(), box = document.getElementById('st-cases');
+    if (!/^\d{15,21}$/.test(user)) { stMsg('Enter the Discord ID of the person.', false); return; }
+    const r = await stJob('staff_cases', {user_id: user});
+    if (r === null) return;
+    stToastHide();
+    let d; try { d = JSON.parse(r); } catch (e) { stMsg('The bot sent something unexpected.', false); return; }
+    box.innerHTML = '<b>' + escapeHtml(d.name) + '</b> (' + escapeHtml(d.user_id) + '): ' + (d.total ? d.total + ' case' + (d.total === 1 ? '' : 's') + (d.total > d.cases.length ? ', showing the newest ' + d.cases.length : '') : 'no cases.')
+        + d.cases.map(c => '<div class="st-case"><div><b>#' + c.case_id + ' ' + escapeHtml(c.label) + (c.duration ? ' (' + escapeHtml(c.duration) + ')' : '') + '</b><small>' + escapeHtml(c.reason || 'No reason') + '</small><small>'
+            + (c.at ? new Date(c.at * 1000).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}) : '') + ' - by ' + escapeHtml(String(c.moderator_id || '?')) + '</small></div>'
+            + '<button class="btn-glass btn-secondary-link" onclick="stCaseRemove(' + c.case_id + ')">Remove</button></div>').join('');
+}
+async function stCaseRemove(id) {
+    if (!confirm('Remove case #' + id + ' from the log? This does not undo the punishment.')) return;
+    const r = await stJob('staff_case_remove', {case_id: String(id)});
+    if (r !== null) { stMsg(r, true); stCases(); }
+}
+</script>
+{% endif %}
 {% if is_owner %}
 <div id="own-toast" class="own-toast" role="status" aria-live="polite"><i class="t-icon fa-solid"></i><div class="t-body"><div class="t-title"></div><div class="t-text"></div></div><button class="t-x" onclick="ownToastHide()" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
 <script>
@@ -4017,6 +4201,37 @@ async function ownApi(url, body) {
     let j = {}; try { j = await r.json(); } catch (e) {}
     if (!r.ok && !j.error) j.error = 'Error ' + r.status;
     return j;
+}
+
+// ---------- Owner Panel: which servers the Staff panel may act in ----------
+const SP = {selected: new Set(), available: []};
+async function spLoad() {
+    const j = await ownApi('/api/owner/staffpanel');
+    if (!j.success) { document.getElementById('sp-list').textContent = j.error || 'Could not load.'; return; }
+    SP.selected = new Set(j.selected); SP.available = j.available; spRender();
+    const l = await ownApi('/api/owner/staff-log'), box = document.getElementById('sp-log');
+    box.innerHTML = (l.items || []).length ? l.items.map(i => '<div class="own-list-item"><span><b>' + escapeHtml(i.by) + '</b> ' + escapeHtml(spLabel(i)) + '<br><small>' + escapeHtml(i.result || i.status) + '</small></span><span><small>'
+        + (i.at ? new Date(i.at * 1000).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}) : '') + '</small></span></div>').join('') : 'Nothing yet.';
+}
+function spLabel(i) {
+    const what = {staff_mod: (i.action || 'moderated'), staff_channel: 'channel ' + (i.action || ''), staff_cases: 'looked up cases for', staff_case_remove: 'removed case'}[i.type] || i.type;
+    return what + (i.user_id ? ' ' + i.user_id : '') + (i.status === 'error' ? ' (failed)' : '');
+}
+function spRender() {
+    const known = new Set(SP.available.map(g => g.id)), extra = [...SP.selected].filter(id => !known.has(id));
+    const rows = SP.available.map(g => ({id: g.id, name: g.name + ' (' + g.members + ' members)'})).concat(extra.map(id => ({id, name: 'Server ' + id})));
+    document.getElementById('sp-list').innerHTML = rows.length ? rows.map(g => '<label class="td-chk"><input type="checkbox" ' + (SP.selected.has(g.id) ? 'checked' : '') + ' onchange="spToggle(\'' + g.id + '\', this.checked)"> ' + escapeHtml(g.name) + '</label>').join('') : 'The bot has not listed any server yet.';
+}
+function spToggle(id, on) { if (on) SP.selected.add(id); else SP.selected.delete(id); }
+function spAdd() {
+    const v = document.getElementById('sp-extra').value.trim();
+    if (!/^\d{15,21}$/.test(v)) { ownMsg('That is not a server ID (a number with 17 to 20 digits).', false); return; }
+    SP.selected.add(v); document.getElementById('sp-extra').value = ''; spRender();
+}
+async function spSave() {
+    const j = await ownApi('/api/owner/staffpanel', {guilds: [...SP.selected]});
+    if (!j.success) { ownMsg(j.error || 'Failed.', false); return; }
+    ownMsg('Saved. Staff can moderate in ' + j.guilds.length + ' server' + (j.guilds.length === 1 ? '' : 's') + '.', true);
 }
 
 // ---------- Owner Panel: Anti-raid ----------
@@ -4468,6 +4683,7 @@ function ownTab(name) {
     if (name === 'antiraid') arLoad();
     if (name === 'updates') upLoad();
     if (name === 'events') ownHeistLoad();
+    if (name === 'staff') spLoad();
     clearInterval(SEC.timer); clearInterval(HEALTH.timer);
     if (name === 'health') { healthLoad(false); HEALTH.timer = setInterval(() => { if (!document.hidden) healthLoad(true); }, 15000); }
     if (name === 'security') { secLoad(false); SEC.timer = setInterval(() => secLoad(true), 10000); }

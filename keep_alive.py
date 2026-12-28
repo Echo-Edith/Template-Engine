@@ -1301,6 +1301,27 @@ def is_owner() -> bool:
     return str(user.get("id", "")) in OWNER_IDS
 
 
+def can_bypass_lock() -> bool:
+    """Owner and staff still get in while the website is locked (so they can lift the lock)."""
+    user = session.get("user") or {}
+    uid = str(user.get("id", ""))
+    return bool(uid) and (uid in OWNER_IDS or bool(user_tier(uid)))
+
+
+def staff_only(fn):
+    from functools import wraps
+
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = session.get("user") or {}
+        uid = str(user.get("id", ""))
+        if not uid or not (uid in OWNER_IDS or user_tier(uid)):
+            sec_wrong_access()
+            abort(404)
+        return fn(*args, **kwargs)
+    return wrapper
+
+
 def owner_only(fn):
     from functools import wraps
 
@@ -1827,6 +1848,186 @@ def api_owner_antiraid():
                     "channels": (lists.get("channels") or [])[:250], "roles": (lists.get("roles") or [])[:200]})
 
 
+# -------------------------------------------------------------
+# STAFF PANEL: staff (and the owner) can moderate through the bot and lock or unlock the website
+# -------------------------------------------------------------
+_STAFF_LOG = {}
+_STAFF_LOCK_LOG = {}
+_STAFF_CFG = {"at": 0.0, "guilds": []}
+STAFF_JOB_SPECS = {
+    "staff_mod": {"guild_id", "user_id", "action", "reason", "duration", "message", "delete_days"},
+    "staff_channel": {"guild_id", "channel_id", "action", "duration"},
+    "staff_cases": {"guild_id", "user_id"},
+    "staff_case_remove": {"guild_id", "case_id"},
+}
+STAFF_MOD_ACTIONS = ("warn", "mute", "unmute", "kick", "ban", "unban")
+STAFF_CHANNEL_ACTIONS = ("lock", "unlock", "slowmode")
+
+
+def get_staff_guild_ids() -> list:
+    """The servers the owner switched on for the Staff panel."""
+    now = datetime.now().timestamp()
+    if now - _STAFF_CFG["at"] < 15:
+        return _STAFF_CFG["guilds"]
+    ids = []
+    if db_settings is not None:
+        try:
+            ids = [str(g) for g in ((db_settings.find_one({"_id": "staff_panel"}) or {}).get("guilds") or [])]
+        except Exception as e:
+            print(f"[Staff Panel Settings Error] {e}")
+            ids = _STAFF_CFG["guilds"]
+    _STAFF_CFG["at"], _STAFF_CFG["guilds"] = now, ids
+    return ids
+
+
+def _owner_guild_docs() -> list:
+    try:
+        return list((db_settings.find_one({"_id": "owner_guilds"}) or {}).get("guilds", [])) if db_settings is not None else []
+    except Exception as e:
+        print(f"[Staff Guild List Error] {e}")
+        return []
+
+
+@app.route("/api/staff/overview")
+@staff_only
+def api_staff_overview():
+    allowed = set(get_staff_guild_ids())
+    guilds = [{"id": g["id"], "name": g.get("name", g["id"]), "channels": g.get("channels", [])[:300]}
+              for g in _owner_guild_docs() if str(g.get("id")) in allowed]
+    seen = {g["id"] for g in guilds}
+    guilds += [{"id": i, "name": f"Server {i[-4:]}", "channels": [], "offline": True} for i in sorted(allowed - seen)]   # switched on, but the bot has not listed it yet
+    m = get_maintenance()
+    doc = (db_settings.find_one({"_id": "maintenance"}) or {}) if db_settings is not None else {}
+    by = str(doc.get("by") or "")
+    by_name = ((_web_user(by) or {}).get("name") if by.isdigit() else None) or (by or "")
+    resp = jsonify({"success": True, "guilds": guilds,
+                    "lockdown": {"on": bool(m["on"]), "message": str(doc.get("message") or ""), "by": by_name, "at": doc.get("at"),
+                                 "auto": sec_level() >= 4}})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/api/staff/lockdown", methods=["POST"])
+@staff_only
+def api_staff_lockdown():
+    if not request.is_json:
+        return jsonify({"success": False, "error": "Bad request."}), 400
+    me = str(session["user"]["id"])
+    if not _rate_ok(_STAFF_LOCK_LOG, me, 20, 60):      # its own limit: busy moderating must never stop someone from lifting the lock
+        return jsonify({"success": False, "error": "Too many actions. Wait a moment."}), 429
+    data = request.get_json(silent=True) or {}
+    on = bool(data.get("on"))
+    message = str(data.get("message") or "").strip()[:300]
+    if not on and sec_level() >= 4:
+        return jsonify({"success": False, "error": "The automatic security lockdown is on. Only the owner can lift it, in the Security tab."}), 409
+    if db_settings is None:
+        return jsonify({"success": False, "error": "No database connection."}), 503
+    try:
+        db_settings.update_one({"_id": "maintenance"}, {"$set": {"on": on, "message": message, "by": me,
+                               "at": datetime.now(timezone.utc).timestamp()}}, upsert=True)
+    except Exception as e:
+        print(f"[Staff Lockdown Error] {e}")
+        return jsonify({"success": False, "error": "Could not save. Try again."}), 500
+    _MAINT["at"] = 0.0
+    print(f"[Staff Panel] {me} {'locked' if on else 'unlocked'} the website")
+    return jsonify({"success": True, "on": on})
+
+
+@app.route("/api/staff/job", methods=["POST"])
+@staff_only
+def api_staff_job():
+    if not request.is_json:
+        return jsonify({"success": False, "error": "Bad request."}), 400
+    me = str(session["user"]["id"])
+    if not _rate_ok(_STAFF_LOG, me, 30, 60):
+        return jsonify({"success": False, "error": "Too many actions. Wait a moment."}), 429
+    data = request.get_json(silent=True) or {}
+    jtype = str(data.get("type", ""))
+    spec = STAFF_JOB_SPECS.get(jtype)
+    if spec is None:
+        return jsonify({"success": False, "error": "Unknown action."}), 400
+    if db_owner_jobs is None:
+        return jsonify({"success": False, "error": "No database connection."}), 503
+    params = {}
+    for key, value in (data.get("params") or {}).items():
+        if key in spec and isinstance(value, (str, int)) and not isinstance(value, bool) and not (isinstance(value, str) and len(value) > 600):
+            params[key] = value.strip() if isinstance(value, str) else value
+    if str(params.get("guild_id", "")) not in get_staff_guild_ids():
+        return jsonify({"success": False, "error": "That server is not switched on for the Staff panel. Ask the owner."}), 403
+    for key in ("user_id", "channel_id", "guild_id"):
+        if key in spec and not (str(params.get(key, "")).isdigit() and 15 <= len(str(params.get(key, ""))) <= 21):
+            return jsonify({"success": False, "error": "Enter a valid Discord ID (a number with 17 to 20 digits)."}), 400
+    if jtype == "staff_mod" and params.get("action") not in STAFF_MOD_ACTIONS:
+        return jsonify({"success": False, "error": "Pick what to do."}), 400
+    if jtype == "staff_channel" and params.get("action") not in STAFF_CHANNEL_ACTIONS:
+        return jsonify({"success": False, "error": "Pick what to do."}), 400
+    if jtype == "staff_case_remove" and not str(params.get("case_id", "")).isdigit():
+        return jsonify({"success": False, "error": "Enter a case number."}), 400
+    jid = uuid.uuid4().hex[:12]
+    db_owner_jobs.insert_one({"jid": jid, "type": jtype, "params": params, "by": me, "status": "pending",
+                              "result": "", "created_at": datetime.now(timezone.utc).timestamp()})
+    print(f"[Staff Panel] {me} queued {jtype} ({jid})")
+    wake.poke()
+    return jsonify({"success": True, "id": jid})
+
+
+@app.route("/api/staff/job/<jid>")
+@staff_only
+def api_staff_job_status(jid):
+    job = db_owner_jobs.find_one({"jid": str(jid)}) if db_owner_jobs is not None else None
+    me = str(session["user"]["id"])
+    if not job or not str(job.get("type", "")).startswith("staff_") or (str(job.get("by")) != me and me not in OWNER_IDS):
+        return jsonify({"status": "missing"}), 404
+    return jsonify({"status": job["status"], "result": job.get("result", ""), "type": job["type"]})
+
+
+@app.route("/api/owner/staffpanel", methods=["GET", "POST"])
+@owner_only
+def api_owner_staffpanel():
+    """Which servers the Staff panel may act in."""
+    if request.method == "POST":
+        if not request.is_json or db_settings is None:
+            return jsonify({"success": False, "error": "No database connection." if db_settings is None else "Bad request."}), 400
+        raw = (request.get_json(silent=True) or {}).get("guilds")
+        if not isinstance(raw, list):
+            return jsonify({"success": False, "error": "Bad request."}), 400
+        ids = []
+        for g in raw[:60]:
+            g = str(g).strip()
+            if not (g.isdigit() and 15 <= len(g) <= 21):
+                return jsonify({"success": False, "error": f"`{g[:30]}` is not a valid server ID."}), 400
+            if g not in ids:
+                ids.append(g)
+        if len(ids) > 25:
+            return jsonify({"success": False, "error": "At most 25 servers."}), 400
+        db_settings.update_one({"_id": "staff_panel"}, {"$set": {"guilds": ids, "by": str(session["user"]["id"]),
+                               "at": datetime.now(timezone.utc).timestamp()}}, upsert=True)
+        _STAFF_CFG["at"] = 0.0
+        return jsonify({"success": True, "guilds": ids})
+    selected = get_staff_guild_ids()
+    return jsonify({"success": True, "selected": selected,
+                    "available": [{"id": str(g["id"]), "name": g.get("name", str(g["id"])), "members": g.get("members", 0)} for g in _owner_guild_docs()]})
+
+
+@app.route("/api/owner/staff-log")
+@owner_only
+def api_owner_staff_log():
+    """The last 40 things staff did from the Staff panel (the bot keeps finished jobs for 14 days)."""
+    items = []
+    if db_owner_jobs is not None:
+        try:
+            jobs = list(db_owner_jobs.find({"type": {"$regex": "^staff_"}}).sort("created_at", -1).limit(40))
+            docs = _web_users_many([str(j.get("by")) for j in jobs])
+            for j in jobs:
+                p = j.get("params") or {}
+                items.append({"at": j.get("created_at"), "by": (docs.get(str(j.get("by"))) or {}).get("name") or str(j.get("by")),
+                              "type": j.get("type"), "action": p.get("action") or "", "user_id": p.get("user_id") or p.get("case_id") or p.get("channel_id") or "",
+                              "guild_id": p.get("guild_id") or "", "status": j.get("status"), "result": str(j.get("result") or "")[:200]})
+        except Exception as e:
+            print(f"[Staff Log Error] {e}")
+    return jsonify({"items": items})
+
+
 @app.route("/api/owner/job", methods=["POST"])
 @owner_only
 def api_owner_job():
@@ -2128,7 +2329,7 @@ def maintenance_gate():
     if request.path.startswith(("/static/", "/login", "/callback", "/logout", "/api/live")):
         return None
     m = get_maintenance()
-    if not m["on"] or is_owner() or request.path.startswith("/api/owner/"):
+    if not m["on"] or can_bypass_lock() or request.path.startswith(("/api/owner/", "/api/staff/")):
         return None
     text = m["message"] or DEFAULT_MAINTENANCE_TEXT
     if request.path.startswith("/api/"):
@@ -3100,7 +3301,7 @@ def api_live():
         "design": design_of(uid),
         "premium": bool(uid) and is_user_premium(uid),
         "tier": user_tier(uid) if uid else "",
-        "maintenance": {"on": bool(m["on"]) and not is_owner(), "message": m["message"] or DEFAULT_MAINTENANCE_TEXT},
+        "maintenance": {"on": bool(m["on"]) and not can_bypass_lock(), "message": m["message"] or DEFAULT_MAINTENANCE_TEXT},
     })
     resp.headers["Cache-Control"] = "no-store"
     return resp

@@ -4993,6 +4993,9 @@ async def run_owner_job(bot, job: dict) -> str:
     t = str(job.get("type", ""))
     p = job.get("params") or {}
     by = str(job.get("by", ""))
+    if t.startswith("staff_"):                      # Staff panel jobs: checked for staff, not owner, and only in the servers the owner switched on
+        from cogs import staffmod
+        return await staffmod.run_staff_job(bot, job)
     if by not in OWNER_IDS and t not in DASH_JOB_TYPES:
         raise ValueError("This job was not made by an owner.")
     if t == "ticket_scan":
