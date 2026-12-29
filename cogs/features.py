@@ -21,6 +21,7 @@ from pymongo import monitoring as _mongo_monitoring
 import bson as _bson
 import brand
 import designs
+import partners
 
 # -------------------------------------------------------------
 # GLOBAL CONSTANTS & LOGGING CHANNELS
@@ -46,6 +47,7 @@ db_afk = None
 db_reminders = None
 db_giveaways = None
 db_settings = None
+PARTNER_STORE = None      # partnerships: studios with a workspace (see partners.py)
 db_promos = None
 db_broadcasts = None
 db_backups = None
@@ -129,6 +131,8 @@ if MONGO_URI:
         db_reminders = db["reminders"]
         db_giveaways = db["giveaways"]
         db_settings = db["settings"]
+        PARTNER_STORE = partners.store_from(db)
+        partners.ensure_indexes(PARTNER_STORE)
         brand.configure(db_settings, auto=False)      # the bot refreshes the brand in its own loop
         db_promos = db["promo_codes"]
         db_broadcasts = db["broadcasts"]
@@ -1970,6 +1974,16 @@ def list_payment_exempt() -> List[str]:
 
 def is_payment_exempt(user_id) -> bool:
     return str(user_id) in set(list_payment_exempt())
+
+
+def partner_free(user_id) -> bool:
+    """True for studios with an active workspace and for employees they gave the free-build benefit to. It is only asked
+    when a charge would otherwise happen, and it reads the database fresh, so suspending a workspace takes effect on the next build."""
+    try:
+        return partners.is_partner_free(PARTNER_STORE, user_id)
+    except Exception as e:
+        print(f"[Partner Free Check Error] {e!r}")
+        return False
 
 
 def add_payment_exempt(user_id, by: str = "") -> bool:
@@ -4993,6 +5007,9 @@ async def run_owner_job(bot, job: dict) -> str:
     t = str(job.get("type", ""))
     p = job.get("params") or {}
     by = str(job.get("by", ""))
+    if t.startswith("partner_"):                    # Partnership jobs queued by the website; they only name records, the bot reads the facts from the database
+        from cogs import partner
+        return await partner.run_partner_job(bot, job)
     if t.startswith("staff_"):                      # Staff panel jobs: checked for staff, not owner, and only in the servers the owner switched on
         from cogs import staffmod
         return await staffmod.run_staff_job(bot, job)
@@ -6410,12 +6427,13 @@ class FeaturesCog(commands.Cog):
                 return
 
         exempt = is_standard and is_payment_exempt(submitting_user_id)  # owner let this person build for free
-        if is_standard and not is_free_mode() and not exempt:
+        partner = is_standard and not exempt and not is_free_mode() and await asyncio.to_thread(partner_free, submitting_user_id)   # a partner workspace builds free even while the price is on
+        if is_standard and not is_free_mode() and not exempt and not partner:
             set_build_status(build_id, submitting_user_id, "waiting_payment", "Open your Discord DMs and choose how to pay (points or TE Premium).")
             print(f"[Frontend Direct DM] Initiating direct DM with 5 retries to submitter {submitting_user_id} before logging...")
             await self.send_non_premium_verification_dm(submitting_user_id, target_guild_id, layout, guild.name, channel, build_id)
         else:
-            print(f"[Auto-Build] {('Payment-exempt' if exempt else 'Free mode') if is_standard else 'Premium'} deployment for {guild.name} ({guild.id})")
+            print(f"[Auto-Build] {('Payment-exempt' if exempt else 'Partner workspace' if partner else 'Free mode') if is_standard else 'Premium'} deployment for {guild.name} ({guild.id})")
             safety_backup = None
             if is_standard:
                 record_build(submitting_user_id)
@@ -6803,6 +6821,8 @@ async def setup(bot: commands.Bot):
     bot.add_view(TicketCloseView())
     bot.add_view(TicketCloseRequestView())
     bot.add_dynamic_items(TicketPanelButton, TicketTypeSelect, RolePanelButton)
+    from cogs import partner as _partner
+    _partner.register(bot)                      # Allow, Deny, Ask and Answer buttons on workspace applications
     bot.add_view(SiteUnlockView())
     if HAS_CARD_LAYOUT:
         try:
