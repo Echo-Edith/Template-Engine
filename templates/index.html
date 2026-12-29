@@ -1237,6 +1237,51 @@ body.tos-locked { overflow: hidden; }
 </div>
 
 <!-- PAGE: TICKET DASHBOARD -->
+<div id="page-partner" class="page">
+<style>
+#page-partner [hidden] { display:none !important; }
+.pt-perks { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-top:10px; }
+.pt-perk { text-align:left; padding:12px 14px; border:1px solid var(--card-border); border-radius:14px; background: var(--card-bg); }
+.pt-perk i { color: var(--accent-purple); font-size:1.05rem; }
+.pt-perk b { display:block; margin:8px 0 2px; font-size:0.92rem; color: var(--text-title); }
+.pt-perk span { font-size:0.8rem; color: var(--text-sub); line-height:1.45; }
+.pt-card { text-align:left; }
+.pt-card h2 { margin:0 0 4px; font-size:1.05rem; overflow-wrap:anywhere; }
+.pt-sub { font-size:0.8rem; color: var(--text-sub); line-height:1.5; overflow-wrap:anywhere; }
+.pt-pill { display:inline-block; padding:2px 10px; border-radius:99px; font-size:0.72rem; font-weight:700; background: rgba(255,255,255,0.08); color: var(--text-title); vertical-align:middle; }
+.pt-pill.active, .pt-pill.approved { background: rgba(80,200,120,0.16); color: var(--accent-green); }
+.pt-pill.suspended, .pt-pill.pending { background: rgba(227,179,65,0.16); color:#e3b341; }
+.pt-pill.revoked, .pt-pill.denied { background: rgba(240,90,90,0.16); color: var(--accent-red); }
+.pt-pill.closed { background: rgba(255,255,255,0.08); color: var(--text-sub); }
+.pt-notice { margin:10px 0 0; padding:10px 12px; border-radius:12px; border:1px solid var(--card-border); background: rgba(255,255,255,0.04); font-size:0.82rem; line-height:1.5; text-align:left; overflow-wrap:anywhere; }
+.pt-notice.warn { border-color: rgba(227,179,65,0.5); }
+.pt-field { display:block; margin-top:12px; text-align:left; font-size:0.8rem; color: var(--text-sub); }
+.pt-field input, .pt-field textarea, .pt-field select { display:block; width:100%; margin-top:5px; }
+.pt-field textarea { min-height:84px; resize:vertical; }
+.pt-field small { display:block; margin-top:4px; font-size:0.72rem; }
+.pt-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+.pt-actions > button { flex:1 1 150px; min-width:0; }
+.pt-msg { margin-top:10px; padding:10px 12px; border-radius:12px; background: rgba(255,255,255,0.05); text-align:left; font-size:0.84rem; line-height:1.5; overflow-wrap:anywhere; white-space:pre-wrap; }
+.pt-msg b { display:block; font-size:0.74rem; color: var(--text-sub); margin-bottom:3px; font-weight:600; }
+.pt-msg.team { border-left:3px solid var(--accent-purple); }
+.pt-row { display:flex; gap:10px; justify-content:space-between; align-items:flex-start; padding:10px 0; border-bottom:1px dashed var(--glass-inner-border); text-align:left; }
+.pt-row:last-child { border-bottom:0; }
+.pt-row > div { min-width:0; flex:1 1 auto; }
+.pt-row b { overflow-wrap:anywhere; }
+.pt-row small { display:block; color: var(--text-sub); margin-top:2px; overflow-wrap:anywhere; }
+.pt-row > button { flex:0 0 auto; width:auto; padding:8px 12px; }
+.pt-perm { display:flex; flex-wrap:wrap; gap:4px 14px; margin-top:6px; }
+.pt-perm label { display:flex; gap:6px; align-items:center; font-size:0.78rem; color: var(--text-sub); cursor:pointer; }
+.pt-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+.pt-chip { padding:2px 9px; border-radius:99px; font-size:0.7rem; background: var(--accent-soft); color: var(--text-title); }
+.pt-two { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+@media (max-width: 520px) { .pt-two { grid-template-columns: 1fr; } .pt-row { flex-wrap:wrap; } .pt-row > button { width:100%; } }
+</style>
+<div class="brand-header"><h1>Partnership</h1><p>A shared workspace for studios and teams. Partners and the people they approve build servers for free.</p></div>
+<div id="pt-root"><p class="own-note">Loading...</p></div>
+<button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> Back</button>
+</div>
+
 <div id="page-tickets" class="page">
 <style>
 .td-chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
@@ -1420,7 +1465,7 @@ body.tos-locked { overflow: hidden; }
 <button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> Back</button>
 </div>
 
-{% if is_owner %}
+{% if user or is_owner %}
 <style>
 .own-groups { display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:6px; margin-bottom:8px; }
 .own-groups button { min-width:0; padding:10px 2px; font-size: clamp(0.64rem, 3.2vw, 0.9rem); font-weight:700; white-space:nowrap; }
@@ -1559,6 +1604,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <button class="btn-glass btn-secondary-link" data-group="members" data-tab="security" hidden>Security</button>
 <button class="btn-glass btn-secondary-link" data-group="members" data-tab="codes" hidden>Promo codes</button>
 <button class="btn-glass btn-secondary-link" data-group="members" data-tab="staff" hidden>Staff panel</button>
+<button class="btn-glass btn-secondary-link" data-group="members" data-tab="partners" hidden>Partnerships</button>
 <button class="btn-glass btn-secondary-link" data-group="website" data-tab="updates" hidden>Updates</button>
 <button class="btn-glass btn-secondary-link" data-group="website" data-tab="shop" hidden>Shop and sales</button>
 <button class="btn-glass btn-secondary-link" data-group="website" data-tab="rules" hidden>Builds and rules</button>
@@ -1631,6 +1677,43 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <div class="editor-card">
 <div class="label-heading">What staff did recently</div>
 <div id="sp-log" class="own-note">Loading...</div>
+</div>
+</div>
+<div class="own-sec" id="own-partners">
+<style>
+.pto-stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap:8px; }
+.pto-stats div { padding:10px 6px; border:1px solid var(--card-border); border-radius:12px; background: var(--card-bg); text-align:center; }
+.pto-stats b { display:block; font-size:1.3rem; line-height:1.1; color: var(--text-title); }
+.pto-stats small { display:block; margin-top:3px; font-size:0.7rem; color: var(--text-sub); }
+.pto-box { margin-top:8px; padding:10px 12px; border:1px solid var(--card-border); border-radius:12px; background: rgba(255,255,255,0.03); font-size:0.8rem; text-align:left; overflow-wrap:anywhere; }
+.pto-box p { margin:6px 0 0; white-space:pre-wrap; line-height:1.5; }
+.pto-box h4 { margin:12px 0 4px; font-size:0.78rem; color: var(--text-sub); font-weight:600; }
+.pto-box h4:first-child { margin-top:0; }
+</style>
+<div class="editor-card">
+<div class="label-heading">Overview</div>
+<div class="pto-stats" id="pto-stats"></div>
+<p class="own-note" id="pto-info"></p>
+</div>
+<div class="editor-card">
+<div class="label-heading">Application channel</div>
+<p class="own-note" style="margin-top:0;">New applications are posted here with Allow, Deny and Ask buttons. Pick the channel, or paste its ID. Leave it empty to turn the posts off. Applications are still saved and listed below.</p>
+<div class="own-row"><select class="form-control" id="pto-chan"></select></div>
+<div class="own-row"><input class="form-control" id="pto-chan-id" inputmode="numeric" maxlength="21" placeholder="Or paste a channel ID"><button class="btn-glass own-small" onclick="ptoSaveChannel(this)"><i class="fa-solid fa-floppy-disk"></i> Save</button></div>
+</div>
+<div class="editor-card">
+<div class="label-heading">Applications</div>
+<div class="own-row"><select class="form-control" id="pto-filter" onchange="ptoRenderApps()"><option value="">All applications</option><option value="pending">Waiting for review</option><option value="approved">Approved</option><option value="denied">Declined</option></select></div>
+<div id="pto-apps" class="own-note">Loading...</div>
+</div>
+<div class="editor-card">
+<div class="label-heading">Workspaces</div>
+<div id="pto-wss" class="own-note">Loading...</div>
+<div id="pto-detail"></div>
+</div>
+<div class="editor-card">
+<div class="label-heading">Recent activity</div>
+<div id="pto-log" class="own-note">Loading...</div>
 </div>
 </div>
 <div class="own-sec" id="own-codes">
@@ -3166,7 +3249,7 @@ async function tdSaveWr() {
 }
 
 const SHELL_OPEN = {'page-landing': () => navigateTo('page-landing'), 'page-templates': () => openTemplates(), 'page-history': () => openHistory(),
-    'page-points': () => openPoints(), 'page-sale': () => openSale(), 'page-inbox': () => openInbox(), 'page-tickets': () => openTickets(), 'page-owner': () => openOwner(), 'page-staff': () => openStaff()};
+    'page-points': () => openPoints(), 'page-sale': () => openSale(), 'page-inbox': () => openInbox(), 'page-tickets': () => openTickets(), 'page-owner': () => openOwner(), 'page-staff': () => openStaff(), 'page-partner': () => openPartner()};
 
 // ---------- Sales page ----------
 const SALE = {data: null, skew: 0, timer: null};
@@ -4118,6 +4201,229 @@ async function livePoll() {
 setInterval(() => { if (!document.hidden) livePoll(); }, 6000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) livePoll(); });
 </script>
+<div id="pt-toast" class="own-toast" role="status" aria-live="polite"><i class="t-icon fa-solid"></i><div class="t-body"><div class="t-title"></div><div class="t-text"></div></div><button class="t-x" type="button" aria-label="Close" onclick="ptToastHide()"><i class="fa-solid fa-xmark"></i></button></div>
+<script>
+// ---------- Partnership page (every signed-in person) ----------
+let PT_TOAST_TIMER = null;
+function ptMsg(text, ok, working) {
+    const el = document.getElementById('pt-toast');
+    const state = working ? 'work' : (ok ? 'ok' : 'err');
+    el.className = 'own-toast show ' + state;
+    el.querySelector('.t-icon').className = 't-icon fa-solid ' + (working ? 'fa-spinner fa-spin' : (ok ? 'fa-circle-check' : 'fa-circle-exclamation'));
+    el.querySelector('.t-title').textContent = working ? 'Working' : (ok ? 'Done' : 'Problem');
+    el.querySelector('.t-text').textContent = text;
+    clearTimeout(PT_TOAST_TIMER);
+    if (!working) PT_TOAST_TIMER = setTimeout(ptToastHide, ok ? 5000 : 9000);
+}
+function ptToastHide() { document.getElementById('pt-toast').classList.remove('show'); }
+async function ptApi(url, body) {
+    const opt = body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {};
+    const r = await fetch(url, opt);
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok && !j.error) j.error = 'Error ' + r.status;
+    return j;
+}
+const PT = {me: null, ws: null, wsId: ''};
+const PT_PERM_ORDER = ['free_build', 'manage_projects', 'all_projects'];
+const PT_STATE_LABEL = {active: 'Active', suspended: 'Suspended', closed: 'Closed', revoked: 'Access revoked', pending: 'Pending', approved: 'Approved', denied: 'Declined'};
+function ptPill(st) { return '<span class="pt-pill ' + escapeHtml(st) + '">' + escapeHtml(PT_STATE_LABEL[st] || st) + '</span>'; }
+function ptV(id) { const e = document.getElementById(id); return e ? e.value : ''; }
+function openPartner() { navigateTo('page-partner'); ptLoad(); }
+async function ptLoad() {
+    const j = await ptApi('/api/partner/me');
+    if (!j.success) { document.getElementById('pt-root').innerHTML = ptPerks() + '<div class="editor-card pt-card"><p class="pt-sub">' + escapeHtml(j.error || 'Could not load this page.') + '</p></div>'; return; }
+    PT.me = j;
+    if (PT.wsId && j.workspaces.some(w => w.id === PT.wsId)) await ptLoadWs(PT.wsId); else { PT.wsId = ''; ptRender(); }
+}
+function ptPerks() {
+    return '<div class="editor-card pt-card"><div class="label-heading">What partners get</div><div class="pt-perks">'
+        + '<div class="pt-perk"><i class="fa-solid fa-server"></i><b>Free server building</b><span>You and the people you approve build servers without paying points, even when the price is on.</span></div>'
+        + '<div class="pt-perk"><i class="fa-solid fa-people-roof"></i><b>A workspace for your team</b><span>A private space for your studio. Invite employees and choose what each person can do.</span></div>'
+        + '<div class="pt-perk"><i class="fa-solid fa-list-check"></i><b>Client projects</b><span>Keep every client job in one place and assign it to the right person.</span></div>'
+        + '</div></div>';
+}
+function ptRender() {
+    PT.ws = null;
+    const d = PT.me; let h = ptPerks();
+    if (d.invites.length) {
+        h += '<div class="editor-card pt-card"><div class="label-heading">Invitations</div>' + d.invites.map(i =>
+            '<div class="pt-row"><div><b>' + escapeHtml(i.workspace) + '</b><small>Invited by ' + escapeHtml(i.invited_by_name || 'the owner') + '. Expires ' + escapeHtml(i.expires) + '.</small></div>'
+            + '<button class="btn-glass" onclick="ptInvite(\'' + escapeHtml(i.id) + '\', true, this)">Accept</button>'
+            + '<button class="btn-glass btn-secondary-link" onclick="ptInvite(\'' + escapeHtml(i.id) + '\', false, this)">Decline</button></div>').join('') + '</div>';
+    }
+    if (d.workspaces.length) {
+        h += '<div class="editor-card pt-card"><div class="label-heading">Your workspaces</div>' + d.workspaces.map(w =>
+            '<div class="pt-row"><div><b>' + escapeHtml(w.name) + '</b> ' + ptPill(w.state) + '<small>' + (w.role === 'owner' ? 'You own this workspace' : 'You are an employee here') + '</small>'
+            + (w.message ? '<small>' + escapeHtml(w.message) + '</small>' : '') + '</div>'
+            + '<button class="btn-glass" onclick="ptOpenWs(\'' + escapeHtml(w.id) + '\')">Open</button></div>').join('') + '</div>';
+    }
+    h += ptApplicationHtml(d);
+    document.getElementById('pt-root').innerHTML = h;
+}
+function ptThreadHtml(a) {
+    return (a.thread || []).map(m => m.from === 'admin'
+        ? '<div class="pt-msg team"><b>' + escapeHtml(m.title || 'A question from the team') + ' &middot; ' + escapeHtml(m.at) + '</b>' + escapeHtml(m.text) + '</div>'
+        : '<div class="pt-msg"><b>Your answer &middot; ' + escapeHtml(m.at) + '</b>' + escapeHtml(m.text) + '</div>').join('');
+}
+function ptApplicationHtml(d) {
+    const a = d.application, hasWs = d.workspaces.length > 0; let h = '';
+    if (a && a.status === 'pending') {
+        h += '<div class="editor-card pt-card"><div class="label-heading">Your application</div><h2>' + escapeHtml(a.studio) + ' ' + ptPill('pending') + '</h2>'
+            + '<p class="pt-sub">Sent ' + escapeHtml(a.created) + '. An administrator will review it. You will get a message here and on Discord.</p>' + ptThreadHtml(a);
+        if (a.awaiting_answer) h += '<label class="pt-field">Your answer<textarea id="pt-reply" maxlength="1500" placeholder="Write your answer to the team"></textarea></label>'
+            + '<div class="pt-actions"><button class="btn-glass" onclick="ptReply(this)"><i class="fa-solid fa-paper-plane"></i> Send answer</button></div>';
+        h += '</div>';
+    } else if (a && a.status === 'denied' && !hasWs) {
+        h += '<div class="editor-card pt-card"><div class="label-heading">Your application</div><h2>' + escapeHtml(a.studio) + ' ' + ptPill('denied') + '</h2>'
+            + '<p class="pt-sub">Reviewed ' + escapeHtml(a.reviewed) + '.' + (a.deny_reason ? ' Reason: ' + escapeHtml(a.deny_reason) : '') + '</p>' + ptThreadHtml(a) + '</div>';
+    }
+    if (d.can_apply) {
+        const f = d.limits.fields;
+        h += '<div class="editor-card pt-card"><div class="label-heading">Apply for a workspace</div>'
+            + '<p class="pt-sub">Tell us about your studio or team. Applications are reviewed by hand.</p>'
+            + '<div class="pt-actions"><button class="btn-glass" id="pt-open-form" onclick="ptToggleForm(true)"><i class="fa-solid fa-handshake"></i> Apply for Workspace</button></div>'
+            + '<div id="pt-form" hidden>'
+            + '<label class="pt-field">Your name<input class="form-control" id="pt-f-name" maxlength="' + f.name[1] + '" autocomplete="name"></label>'
+            + '<label class="pt-field">Studio or organization name<input class="form-control" id="pt-f-studio" maxlength="' + f.studio[1] + '"></label>'
+            + '<label class="pt-field">What services do you offer?<textarea class="form-control" id="pt-f-services" maxlength="' + f.services[1] + '"></textarea><small>At least ' + f.services[0] + ' characters.</small></label>'
+            + '<label class="pt-field">What will you use this for?<textarea class="form-control" id="pt-f-usage" maxlength="' + f.usage[1] + '"></textarea><small>At least ' + f.usage[0] + ' characters.</small></label>'
+            + '<div class="pt-two"><label class="pt-field">Discord username<input class="form-control" id="pt-f-discord" maxlength="' + f.discord_username[1] + '" value="' + escapeHtml(d.user.username) + '"></label>'
+            + '<label class="pt-field">Discord account ID<input class="form-control" id="pt-f-id" value="' + escapeHtml(d.user.id) + '" readonly></label></div>'
+            + '<div class="pt-actions"><button class="btn-glass" id="pt-send" onclick="ptApply(this)"><i class="fa-solid fa-paper-plane"></i> Send application</button>'
+            + '<button class="btn-glass btn-secondary-link" onclick="ptToggleForm(false)">Cancel</button></div></div></div>';
+    } else if (!hasWs && !(a && a.status === 'pending')) {
+        h += '<div class="editor-card pt-card"><p class="pt-sub">' + escapeHtml(d.apply_reason || 'You cannot apply right now.') + '</p></div>';
+    }
+    return h;
+}
+function ptToggleForm(on) {
+    document.getElementById('pt-form').hidden = !on; document.getElementById('pt-open-form').hidden = on;
+    if (on) document.getElementById('pt-f-name').focus();
+}
+async function ptApply(btn) {
+    btn.disabled = true;
+    const j = await ptApi('/api/partner/apply', {name: ptV('pt-f-name'), studio: ptV('pt-f-studio'), services: ptV('pt-f-services'), usage: ptV('pt-f-usage'), discord_username: ptV('pt-f-discord')});
+    btn.disabled = false;
+    if (!j.success) { ptMsg(j.error || 'Could not send the application.', false); return; }
+    ptMsg('Application sent. You will hear back here and on Discord.', true); ptLoad();
+}
+async function ptReply(btn) {
+    btn.disabled = true; const j = await ptApi('/api/partner/reply', {text: ptV('pt-reply')}); btn.disabled = false;
+    if (!j.success) { ptMsg(j.error || 'Could not send your answer.', false); return; }
+    ptMsg('Answer sent to the team.', true); ptLoad();
+}
+async function ptInvite(id, accept, btn) {
+    btn.disabled = true; const j = await ptApi('/api/partner/invite/respond', {id, accept}); btn.disabled = false;
+    if (!j.success) { ptMsg(j.error || 'Could not answer the invitation.', false); ptLoad(); return; }
+    ptMsg(accept ? 'You joined ' + j.workspace + '.' : 'Invitation declined.', true); ptLoad();
+}
+async function ptOpenWs(id) { PT.wsId = id; await ptLoadWs(id); window.scrollTo(0, 0); }
+async function ptLoadWs(id) {
+    const j = await ptApi('/api/partner/ws/' + encodeURIComponent(id));
+    if (!j.success) { ptMsg(j.error || 'Could not open the workspace.', false); PT.wsId = ''; ptRender(); return; }
+    PT.ws = j; ptRenderWs();
+}
+function ptBack() { PT.wsId = ''; PT.ws = null; ptLoad(); }
+function ptRenderWs() {
+    const w = PT.ws, can = w.can || {}, root = document.getElementById('pt-root');
+    let h = '<button class="btn-glass btn-secondary-link" onclick="ptBack()"><i class="fa-solid fa-arrow-left"></i> All workspaces</button>'
+        + '<div class="editor-card pt-card" style="margin-top:12px;"><h2>' + escapeHtml(w.workspace.name) + ' ' + ptPill(w.state) + '</h2>'
+        + '<p class="pt-sub">' + (w.role === 'owner' ? 'You own this workspace.' : 'You are an employee in this workspace.') + '</p>';
+    if (w.state !== 'active') {
+        h += '<div class="pt-notice warn">' + escapeHtml(w.message || 'This workspace is not active.') + '</div>';
+        if (w.role !== 'owner') h += '<div class="pt-actions"><button class="btn-glass btn-secondary-link" onclick="ptLeave(this)"><i class="fa-solid fa-right-from-bracket"></i> Leave workspace</button></div>';
+        root.innerHTML = h + '</div>'; return;
+    }
+    h += '<div class="pt-notice">' + (w.free_build ? '<i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> Free server building is on for you in this workspace.'
+        : '<i class="fa-solid fa-circle-info"></i> Free server building is off for your account. Ask the workspace owner to turn it on.') + '</div></div>';
+    // team
+    h += '<div class="editor-card pt-card"><div class="label-heading">Team</div>' + w.members.map(m => {
+        const you = m.role === 'owner', perms = m.perms || {};
+        let row = '<div class="pt-row"><div><b>' + escapeHtml(m.name || m.user_id) + '</b> ' + (you ? '<span class="pt-pill active">Owner</span>' : '<span class="pt-pill">Employee</span>') + '<small>' + escapeHtml(m.user_id) + ' &middot; joined ' + escapeHtml(m.added) + '</small>';
+        if (!you && can.owner) {
+            row += '<div class="pt-perm">' + PT_PERM_ORDER.map(k => '<label><input type="checkbox" data-uid="' + escapeHtml(m.user_id) + '" data-perm="' + k + '"' + (perms[k] ? ' checked' : '') + ' onchange="ptPerm(this)"> ' + escapeHtml(w.perm_labels[k] || k) + '</label>').join('') + '</div>';
+        } else if (!you) {
+            row += '<div class="pt-chips">' + PT_PERM_ORDER.filter(k => perms[k]).map(k => '<span class="pt-chip">' + escapeHtml(w.perm_labels[k] || k) + '</span>').join('') + '</div>';
+        }
+        row += '</div>';
+        if (!you && can.owner) row += '<button class="btn-glass btn-secondary-link" onclick="ptRemove(\'' + escapeHtml(m.user_id) + '\', this)"><i class="fa-solid fa-user-minus"></i> Remove</button>';
+        return row + '</div>';
+    }).join('');
+    if (can.owner) {
+        h += '<label class="pt-field">Invite someone by Discord ID<input class="form-control" id="pt-inv-id" inputmode="numeric" maxlength="20" placeholder="Their 17 to 20 digit Discord ID"></label>'
+            + '<div class="pt-perm">' + PT_PERM_ORDER.map(k => '<label><input type="checkbox" id="pt-inv-' + k + '"' + (k === 'free_build' ? ' checked' : '') + '> ' + escapeHtml(w.perm_labels[k] || k) + '</label>').join('') + '</div>'
+            + '<div class="pt-actions"><button class="btn-glass" onclick="ptSendInvite(this)"><i class="fa-solid fa-user-plus"></i> Send invitation</button></div>'
+            + '<p class="pt-sub" style="margin-top:8px;">They accept on this page. Invitations expire after 7 days.</p>';
+        if (w.invites.length) h += '<div class="label-heading" style="margin-top:14px;">Waiting for an answer</div>' + w.invites.map(i =>
+            '<div class="pt-row"><div><b>' + escapeHtml(i.name || i.user_id) + '</b><small>' + escapeHtml(i.user_id) + ' &middot; expires ' + escapeHtml(i.expires) + '</small></div>'
+            + '<button class="btn-glass btn-secondary-link" onclick="ptRevoke(\'' + escapeHtml(i.id) + '\', this)">Revoke</button></div>').join('');
+    } else {
+        h += '<div class="pt-actions"><button class="btn-glass btn-secondary-link" onclick="ptLeave(this)"><i class="fa-solid fa-right-from-bracket"></i> Leave workspace</button></div>';
+    }
+    h += '</div>';
+    // projects
+    h += '<div class="editor-card pt-card"><div class="label-heading">Projects</div>' + (can.all_projects ? '' : '<p class="pt-sub">You see the projects you are assigned to.</p>');
+    h += w.projects.length ? w.projects.map(p => '<div class="pt-row"><div><b>' + escapeHtml(p.name) + '</b> <span class="pt-pill">' + escapeHtml(p.status) + '</span>'
+        + '<small>' + (p.client ? 'Client: ' + escapeHtml(p.client) : 'No client') + (p.due ? ' &middot; due ' + escapeHtml(p.due) : '') + '</small>'
+        + (p.description ? '<small>' + escapeHtml(p.description) + '</small>' : '')
+        + (p.assignee_names.length ? '<div class="pt-chips">' + p.assignee_names.map(n => '<span class="pt-chip">' + escapeHtml(n) + '</span>').join('') + '</div>' : '') + '</div>'
+        + (can.manage_projects ? '<button class="btn-glass btn-secondary-link" onclick="ptProjectForm(\'' + escapeHtml(p.id) + '\')">Edit</button>' : '') + '</div>').join('')
+        : '<p class="pt-sub">No projects yet.</p>';
+    if (can.manage_projects) h += '<div class="pt-actions"><button class="btn-glass" onclick="ptProjectForm(\'\')"><i class="fa-solid fa-plus"></i> New project</button></div><div id="pt-pform"></div>';
+    root.innerHTML = h + '</div>';
+}
+function ptProjectForm(id) {
+    const w = PT.ws, p = id ? w.projects.find(x => x.id === id) : null, box = document.getElementById('pt-pform');
+    box.innerHTML = '<input type="hidden" id="pt-p-id" value="' + escapeHtml(id) + '"><div class="label-heading" style="margin-top:14px;">' + (p ? 'Edit project' : 'New project') + '</div>'
+        + '<label class="pt-field">Project name<input class="form-control" id="pt-p-name" maxlength="80" value="' + escapeHtml(p ? p.name : '') + '"></label>'
+        + '<label class="pt-field">Client<input class="form-control" id="pt-p-client" maxlength="80" value="' + escapeHtml(p ? p.client : '') + '"></label>'
+        + '<label class="pt-field">Description<textarea class="form-control" id="pt-p-desc" maxlength="1000">' + escapeHtml(p ? p.description : '') + '</textarea></label>'
+        + '<div class="pt-two"><label class="pt-field">Status<select class="form-control" id="pt-p-status">' + w.project_statuses.map(s => '<option value="' + s + '"' + ((p ? p.status : 'planning') === s ? ' selected' : '') + '>' + escapeHtml(s.charAt(0).toUpperCase() + s.slice(1)) + '</option>').join('') + '</select></label>'
+        + '<label class="pt-field">Due date<input class="form-control" id="pt-p-due" type="date" value="' + escapeHtml(p ? p.due : '') + '"></label></div>'
+        + '<div class="pt-field">Who works on it</div><div class="pt-perm">' + w.members.map(m => '<label><input type="checkbox" class="pt-p-as" value="' + escapeHtml(m.user_id) + '"' + (p && p.assignees.includes(m.user_id) ? ' checked' : '') + '> ' + escapeHtml(m.name || m.user_id) + '</label>').join('') + '</div>'
+        + '<div class="pt-actions"><button class="btn-glass" onclick="ptSaveProject(this)"><i class="fa-solid fa-floppy-disk"></i> Save project</button>'
+        + (p ? '<button class="btn-glass btn-secondary-link" onclick="ptDeleteProject(this)"><i class="fa-solid fa-trash"></i> Delete</button>' : '')
+        + '<button class="btn-glass btn-secondary-link" onclick="document.getElementById(\'pt-pform\').innerHTML=\'\'">Cancel</button></div>';
+    box.scrollIntoView({block: 'nearest'});
+}
+async function ptAct(action, body, btn, okText) {
+    if (btn) btn.disabled = true;
+    const j = await ptApi('/api/partner/ws/' + encodeURIComponent(PT.wsId) + '/' + action, body || {});
+    if (btn) btn.disabled = false;
+    if (!j.success) { ptMsg(j.error || 'That did not work.', false); await ptLoadWs(PT.wsId); return null; }
+    if (okText) ptMsg(okText, true);
+    return j;
+}
+async function ptSaveProject(btn) {
+    const id = ptV('pt-p-id'), body = {name: ptV('pt-p-name'), client: ptV('pt-p-client'), description: ptV('pt-p-desc'), status: ptV('pt-p-status'), due: ptV('pt-p-due'),
+        assignees: [...document.querySelectorAll('.pt-p-as:checked')].map(c => c.value)};
+    if (id) body.id = id;
+    if (await ptAct(id ? 'project_update' : 'project_create', body, btn, id ? 'Project saved.' : 'Project created.')) await ptLoadWs(PT.wsId);
+}
+async function ptDeleteProject(btn) {
+    if (!confirm('Delete this project? This cannot be undone.')) return;
+    if (await ptAct('project_delete', {id: ptV('pt-p-id')}, btn, 'Project deleted.')) await ptLoadWs(PT.wsId);
+}
+async function ptSendInvite(btn) {
+    const perms = {}; PT_PERM_ORDER.forEach(k => { const e = document.getElementById('pt-inv-' + k); perms[k] = !!(e && e.checked); });
+    if (await ptAct('invite', {user_id: ptV('pt-inv-id'), perms}, btn, 'Invitation sent. They accept it on this page.')) await ptLoadWs(PT.wsId);
+}
+async function ptRevoke(id, btn) { if (await ptAct('revoke_invite', {id}, btn, 'Invitation revoked.')) await ptLoadWs(PT.wsId); }
+async function ptRemove(uid, btn) {
+    if (!confirm('Remove this person from the workspace? They lose access and free building right away.')) return;
+    if (await ptAct('remove_member', {user_id: uid}, btn, 'Removed from the workspace.')) await ptLoadWs(PT.wsId);
+}
+async function ptPerm(box) {
+    const m = PT.ws.members.find(x => x.user_id === box.dataset.uid); if (!m) return;
+    const perms = Object.assign({}, m.perms); perms[box.dataset.perm] = box.checked; box.disabled = true;
+    const j = await ptAct('set_perms', {user_id: m.user_id, perms}, null, 'Permissions saved.'); box.disabled = false;
+    if (j) m.perms = j.perms;
+}
+async function ptLeave(btn) {
+    if (!confirm('Leave this workspace? You will lose access and free building from it.')) return;
+    if (await ptAct('leave', {}, btn, 'You left the workspace.')) { PT.wsId = ''; ptLoad(); }
+}
+</script>
 {% if tier %}
 <div id="st-toast" class="own-toast" role="status" aria-live="polite"><i class="t-icon fa-solid"></i><div class="t-body"><div class="t-title"></div><div class="t-text"></div></div><button class="t-x" onclick="ownToastHide()" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
 <script>
@@ -4395,6 +4701,119 @@ async function ownJob(type, params, after) {
     ownMsg('The bot did not answer in 45 seconds. Is the bot online?', false);
 }
 
+
+// ---------- Owner Panel: Partnerships ----------
+const PTO = {data: null, detail: null};
+function ptoPill(st) { return '<span class="pt-pill ' + escapeHtml(st) + '">' + escapeHtml(PT_STATE_LABEL[st] || st) + '</span>'; }
+function ptoLogHtml(items) {
+    return items && items.length ? items.map(e => '<div class="own-list-item"><span><b>' + escapeHtml(e.action.replace(/_/g, ' ')) + '</b> by ' + escapeHtml(e.actor || 'the system')
+        + (e.target ? ' &middot; ' + escapeHtml(e.target) : '') + (e.detail ? '<br><small>' + escapeHtml(e.detail) + '</small>' : '') + '<br><small>' + escapeHtml(e.at) + '</small></span></div>').join('') : 'Nothing yet.';
+}
+async function ptoLoad() {
+    const j = await ownApi('/api/owner/partners');
+    if (!j.success) { document.getElementById('pto-apps').textContent = j.error || 'Could not load.'; document.getElementById('pto-wss').textContent = j.error || 'Could not load.'; return; }
+    PTO.data = j; ptoRender();
+    if (PTO.detail) ptoOpenWs(PTO.detail.workspace.id, true);
+}
+function ptoRender() {
+    const d = PTO.data, o = d.overview;
+    document.getElementById('pto-stats').innerHTML = [['Workspaces', o.total], ['Active', o.active], ['Waiting', o.pending_applications], ['Suspended', o.suspended], ['Closed', o.closed], ['Revoked', o.revoked]]
+        .map(x => '<div><b>' + x[1] + '</b><small>' + x[0] + '</small></div>').join('');
+    document.getElementById('pto-info').textContent = 'Approved partners get the workspace role (' + d.role_id + ') in server ' + d.main_guild_id + '. The database decides who has access; the role follows it.';
+    const sel = document.getElementById('pto-chan'), cur = d.config.channel_id;
+    sel.innerHTML = '<option value="">No channel (posts off)</option>' + d.channels.map(c => '<option value="' + escapeHtml(c.id) + '">#' + escapeHtml(c.name) + (c.category ? ' (' + escapeHtml(c.category) + ')' : '') + '</option>').join('');
+    sel.value = d.channels.some(c => c.id === cur) ? cur : '';
+    document.getElementById('pto-chan-id').value = d.channels.some(c => c.id === cur) ? '' : cur;
+    ptoRenderApps();
+    document.getElementById('pto-wss').innerHTML = d.workspaces.length ? d.workspaces.map(w => '<div class="own-list-item"><span><b>' + escapeHtml(w.name) + '</b> ' + ptoPill(w.state)
+        + '<br><small>Owner: ' + escapeHtml(w.owner_name || w.owner_id) + ' (' + escapeHtml(w.owner_id) + ') &middot; ' + w.members + ' people &middot; ' + w.projects + ' projects</small></span>'
+        + '<button class="btn-glass own-small" onclick="ptoOpenWs(\'' + escapeHtml(w.id) + '\')">Manage</button></div>').join('') : 'No workspaces yet. They appear when you approve an application.';
+    document.getElementById('pto-log').innerHTML = ptoLogHtml(d.log);
+}
+function ptoRenderApps() {
+    const f = document.getElementById('pto-filter').value, list = PTO.data.applications.filter(a => !f || a.status === f), box = document.getElementById('pto-apps');
+    box.innerHTML = list.length ? list.map(a => '<div class="own-list-item"><span><b>' + escapeHtml(a.studio) + '</b> ' + ptoPill(a.status) + '<br><small>' + escapeHtml(a.name) + ' (@' + escapeHtml(a.discord_username) + ', ' + escapeHtml(a.user_id) + ') &middot; ' + escapeHtml(a.created) + '</small></span>'
+        + '<button class="btn-glass btn-secondary-link own-small" onclick="ptoToggleApp(\'' + escapeHtml(a.id) + '\')">Details</button></div><div class="pto-box" id="pto-app-' + escapeHtml(a.id) + '" hidden>' + ptoAppDetail(a) + '</div>').join('')
+        : 'Nothing here.';
+}
+function ptoAppDetail(a) {
+    let h = '<h4>Services</h4><p>' + escapeHtml(a.services) + '</p><h4>What they will use it for</h4><p>' + escapeHtml(a.usage) + '</p>';
+    if (a.thread.length) h += '<h4>Conversation</h4>' + a.thread.map(m => '<p><b>' + (m.from === 'admin' ? 'Team' : 'Applicant') + '</b>' + (m.title ? ' (' + escapeHtml(m.title) + ')' : '') + ' ' + escapeHtml(m.at) + '<br>' + escapeHtml(m.text) + '</p>').join('');
+    if (a.status === 'pending') {
+        h += '<h4>Discord</h4><p>' + (a.posted ? 'Posted in the application channel.' : 'Not posted in a channel yet.') + (a.notify_error ? ' ' + escapeHtml(a.notify_error) : '') + (a.dm_failed ? ' The applicant has DMs closed, so questions reach them on the website.' : '') + '</p>'
+            + '<div class="own-row"><input class="form-control" id="pto-r-' + escapeHtml(a.id) + '" maxlength="300" placeholder="Reason shown to the applicant if you deny (optional)"></div>'
+            + '<div class="own-row"><button class="btn-glass" onclick="ptoDecide(\'' + escapeHtml(a.id) + '\', \'approve\', this)"><i class="fa-solid fa-check"></i> Allow</button>'
+            + '<button class="btn-glass btn-secondary-link" onclick="ptoDecide(\'' + escapeHtml(a.id) + '\', \'deny\', this)"><i class="fa-solid fa-xmark"></i> Deny</button>'
+            + '<button class="btn-glass btn-secondary-link" onclick="ptoResend(\'' + escapeHtml(a.id) + '\', this)"><i class="fa-solid fa-rotate"></i> Post in channel again</button></div>'
+            + '<p class="own-note">To ask the applicant a question, use the Ask button on the Discord message.</p>';
+    } else {
+        h += '<h4>Result</h4><p>' + escapeHtml(PT_STATE_LABEL[a.status] || a.status) + ' ' + escapeHtml(a.reviewed) + (a.deny_reason ? '. Reason: ' + escapeHtml(a.deny_reason) : '') + '</p>';
+    }
+    return h;
+}
+function ptoToggleApp(id) { const e = document.getElementById('pto-app-' + id); e.hidden = !e.hidden; }
+async function ptoSaveChannel(btn) {
+    const typed = document.getElementById('pto-chan-id').value.trim(), id = typed || document.getElementById('pto-chan').value;
+    btn.disabled = true; const j = await ownApi('/api/owner/partners/config', {channel_id: id}); btn.disabled = false;
+    if (!j.success) { ownMsg(j.error || 'Could not save.', false); return; }
+    ownMsg(j.channel_id ? 'Applications will be posted in that channel.' : 'Application posts are off.', true); ptoLoad();
+}
+async function ptoJobResult(jid, saved) {
+    if (!jid) { ownMsg(saved + ' The bot could not be asked right now. Roles and messages follow when it is back.', true); return; }
+    ownMsg(saved + ' Waiting for the bot...', true, true);
+    for (let i = 0; i < 24; i++) {
+        await new Promise(r => setTimeout(r, i < 4 ? 400 : 900));
+        const s = await ownApi('/api/owner/partners/job/' + jid);
+        if (s.status === 'done') { ownMsg(saved + ' ' + (s.result || ''), true); return; }
+        if (s.status === 'error') { ownMsg(saved + ' The Discord part failed: ' + (s.result || 'unknown error'), false); return; }
+    }
+    ownMsg(saved + ' The bot has not picked up the Discord part yet. Is it online?', false);
+}
+async function ptoDecide(id, decision, btn) {
+    if (!confirm(decision === 'approve' ? 'Approve this application and create the workspace?' : 'Deny this application?')) return;
+    const reason = ptV('pto-r-' + id); btn.disabled = true;
+    const j = await ownApi('/api/owner/partners/app/' + id + '/decide', {decision, reason}); btn.disabled = false;
+    if (!j.success) { ownMsg(j.error || 'That did not work.', false); ptoLoad(); return; }
+    await ptoJobResult(j.job, decision === 'approve' ? 'Approved.' : 'Denied.'); ptoLoad();
+}
+async function ptoResend(id, btn) {
+    btn.disabled = true; const j = await ownApi('/api/owner/partners/app/' + id + '/resend', {}); btn.disabled = false;
+    if (!j.success) { ownMsg(j.error || 'That did not work.', false); return; }
+    await ptoJobResult(j.job, 'Sent to the bot.'); ptoLoad();
+}
+async function ptoOpenWs(id, quiet) {
+    const j = await ownApi('/api/owner/partners/ws/' + encodeURIComponent(id));
+    const box = document.getElementById('pto-detail');
+    if (!j.success) { PTO.detail = null; box.innerHTML = ''; if (!quiet) ownMsg(j.error || 'Could not open it.', false); return; }
+    PTO.detail = j; const w = j.workspace, st = w.status;
+    const acts = [];
+    if (st === 'active') acts.push(['suspend', 'Suspend', 'fa-pause'], ['close', 'Close', 'fa-box-archive']);
+    if (st === 'suspended') acts.push(['reactivate', 'Reactivate', 'fa-play'], ['close', 'Close', 'fa-box-archive']);
+    if (st === 'closed') acts.push(['reopen', 'Reopen', 'fa-box-open']);
+    acts.push(w.revoked ? ['restore', 'Restore access', 'fa-rotate-left'] : ['revoke', 'Revoke access', 'fa-ban']);
+    box.innerHTML = '<div class="pto-box" style="margin-top:14px;"><h4>' + escapeHtml(w.name) + ' ' + ptoPill(w.state) + '</h4><p>Owner: ' + escapeHtml(w.owner_name || w.owner_id) + ' (' + escapeHtml(w.owner_id) + '). Created ' + escapeHtml(w.created) + '.' + (w.status_reason ? ' Last reason: ' + escapeHtml(w.status_reason) : '') + '</p>'
+        + '<div class="own-row"><input class="form-control" id="pto-ws-reason" maxlength="300" placeholder="Reason (optional, saved in the log)"></div>'
+        + '<div class="own-row">' + acts.map(a => '<button class="btn-glass btn-secondary-link" onclick="ptoWsAction(\'' + escapeHtml(w.id) + '\', \'' + a[0] + '\', this)"><i class="fa-solid ' + a[2] + '"></i> ' + a[1] + '</button>').join('') + '</div>'
+        + '<div class="own-row"><input class="form-control" id="pto-owner-id" inputmode="numeric" maxlength="20" placeholder="New owner Discord ID"><button class="btn-glass own-small" onclick="ptoWsAction(\'' + escapeHtml(w.id) + '\', \'change_owner\', this)">Change owner</button></div>'
+        + '<h4>People (' + j.members.length + ')</h4>' + j.members.map(m => '<div class="own-list-item"><span><b>' + escapeHtml(m.name || m.user_id) + '</b> ' + (m.role === 'owner' ? '<span class="pt-pill active">Owner</span>' : '') + '<br><small>' + escapeHtml(m.user_id) + (m.role === 'owner' ? '' : ' &middot; ' + Object.keys(m.perms).filter(k => m.perms[k]).join(', ').replace(/_/g, ' ')) + '</small></span>'
+            + (m.role === 'owner' ? '' : '<button class="btn-glass btn-secondary-link own-small" onclick="ptoWsAction(\'' + escapeHtml(w.id) + '\', \'remove_member\', this, \'' + escapeHtml(m.user_id) + '\')">Remove</button>') + '</div>').join('')
+        + (j.invites.length ? '<h4>Pending invitations (' + j.invites.length + ')</h4>' + j.invites.map(i => '<div class="own-list-item"><span>' + escapeHtml(i.name || i.user_id) + ' <small>' + escapeHtml(i.user_id) + ' &middot; expires ' + escapeHtml(i.expires) + '</small></span></div>').join('') : '')
+        + '<h4>Projects (' + j.projects.length + ')</h4>' + (j.projects.length ? j.projects.slice(0, 20).map(p => '<div class="own-list-item"><span>' + escapeHtml(p.name) + ' <small>' + escapeHtml(p.status) + (p.client ? ' &middot; ' + escapeHtml(p.client) : '') + '</small></span></div>').join('') : '<p>None.</p>')
+        + '<h4>Application history</h4>' + (j.applications.length ? j.applications.map(a => '<div class="own-list-item"><span>' + escapeHtml(a.studio) + ' ' + ptoPill(a.status) + ' <small>' + escapeHtml(a.created) + '</small></span></div>').join('') : '<p>None.</p>')
+        + '<h4>Activity</h4>' + ptoLogHtml(j.log) + '</div>';
+    if (!quiet) box.scrollIntoView({block: 'nearest'});
+}
+async function ptoWsAction(id, action, btn, userId) {
+    const text = {suspend: 'Suspend this workspace? Management and free building stop right away.', close: 'Close this workspace? Access and free building stop. The data is kept.',
+        revoke: 'Revoke partnership access for this workspace?', remove_member: 'Remove this person from the workspace?', change_owner: 'Make that person the new owner? The current owner becomes an employee.'}[action];
+    if (text && !confirm(text)) return;
+    const body = {action, reason: ptV('pto-ws-reason')};
+    if (action === 'change_owner') body.user_id = ptV('pto-owner-id');
+    if (userId) body.user_id = userId;
+    btn.disabled = true; const j = await ownApi('/api/owner/partners/ws/' + encodeURIComponent(id) + '/action', body); btn.disabled = false;
+    if (!j.success) { ownMsg(j.error || 'That did not work.', false); return; }
+    await ptoJobResult(j.job, 'Saved.'); ptoLoad();
+}
 
 // ---------- Owner Panel: Sales editor ----------
 const SL = {data: null, editing: null};
@@ -4745,6 +5164,7 @@ function ownTab(name) {
     if (name === 'updates') upLoad();
     if (name === 'events') ownHeistLoad();
     if (name === 'staff') spLoad();
+    if (name === 'partners') ptoLoad();
     clearInterval(SEC.timer); clearInterval(HEALTH.timer);
     if (name === 'health') { healthLoad(false); HEALTH.timer = setInterval(() => { if (!document.hidden) healthLoad(true); }, 15000); }
     if (name === 'security') { secLoad(false); SEC.timer = setInterval(() => secLoad(true), 10000); }

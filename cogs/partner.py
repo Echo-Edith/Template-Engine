@@ -365,6 +365,12 @@ async def run_partner_job(bot, job: dict) -> str:
         return await post_application(bot, str(p.get("app_id", "")), force=bool(p.get("force")))
     if t == "partner_decision":
         return " ".join(await finish_decision(bot, str(p.get("app_id", ""))))
+    if t == "partner_reply":
+        app = await asyncio.to_thread(lambda: s.apps.find_one({"_id": str(p.get("app_id", ""))}))
+        if app is None or not app.get("thread"):
+            return "No answer to announce."
+        await announce_reply(bot, app["_id"], str(app["thread"][-1].get("text", "")))
+        return "The answer was posted under the application."
     if t == "partner_roles":
         ids = {str(u) for u in (p.get("user_ids") or []) if P.valid_id(u)}
         if p.get("ws_id"):

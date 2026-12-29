@@ -307,6 +307,49 @@ def get_access(S, user_id, ws_id=None):
     return best or {"state": "none", "ws": None, "member": None}
 
 
+def apply_status(S, user_id):
+    """Can this person send an application right now? Returns (can_apply, reason)."""
+    require(S)
+    uid = str(user_id)
+    if S.workspaces.find_one({"owner_id": uid}):
+        return False, "You already have a workspace."
+    if S.apps.find_one({"user_id": uid, "status": "pending"}):
+        return False, "Your application is waiting for review."
+    last = S.apps.find_one({"user_id": uid, "status": "denied"}, sort=[("reviewed_at", -1)])
+    if last and now() - float(last.get("reviewed_at") or 0) < DENY_COOLDOWN:
+        wait = int((DENY_COOLDOWN - (now() - float(last.get("reviewed_at") or 0))) // 3600) + 1
+        return False, f"Your last application was declined. You can apply again in about {wait} hour{'s' if wait != 1 else ''}."
+    return True, ""
+
+
+def my_workspaces(S, user_id):
+    """Every workspace this person belongs to, with their membership: [(workspace, member)]."""
+    require(S)
+    members = list(S.members.find({"user_id": str(user_id), "status": "active"}).limit(20))
+    wss = {w["_id"]: w for w in S.workspaces.find({"_id": {"$in": [m["ws"] for m in members]}})}
+    return [(wss[m["ws"]], m) for m in members if m["ws"] in wss]
+
+
+STATE_MESSAGES = {
+    "active": "",
+    "suspended": "This workspace is suspended. Management and free server building are paused until an administrator reactivates it.",
+    "closed": "This workspace is closed. Management and free server building are off. Your data is kept.",
+    "revoked": "Partnership access for this workspace was revoked by an administrator. Management and free server building are off.",
+    "pending": "This workspace is not active yet.",
+}
+
+
+def list_members(S, ws_id):
+    require(S)
+    return list(S.members.find({"ws": str(ws_id), "status": "active"}).sort("added_at", 1).limit(MAX_MEMBERS + 5))
+
+
+def list_invites(S, ws_id):
+    require(S)
+    _expire_invites(S)
+    return list(S.invites.find({"ws": str(ws_id), "status": "pending"}).sort("created_at", -1).limit(MAX_PENDING_INVITES + 5))
+
+
 def effective_status(ws):
     if ws.get("revoked"):
         return "revoked"

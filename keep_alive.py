@@ -15,6 +15,7 @@ import ai_brain
 import shop_items
 import brand
 import wake
+import partners
 import designs
 import uuid
 from typing import Optional
@@ -73,6 +74,7 @@ db_transcript_files = None
 LOCAL_WEB_USERS = {}
 LOCAL_INBOX = []
 db_tos_accept = None   # filled in below when there is a database
+PS = None               # the partnership collections (partners.py), filled in below when there is a database
 _TOS_LOCAL_RECORDS = {"versions": {}, "accepts": []}   # used only when there is no database
 LOCAL_DESIGNS = []  # used only when there is no database
 
@@ -113,6 +115,11 @@ if MONGO_URI:
             db_tos_accept.create_index([("version", 1)])
         except Exception as _e:
             print(f"[ToS Index Error] {_e}")
+        try:
+            PS = partners.store_from(db)
+            partners.ensure_indexes(PS)
+        except Exception as _e:
+            print(f"[Partnership Index Error] {_e}")
     except Exception as e:
         print(f"[MongoDB Warning in Flask] {e}")
 
@@ -1931,6 +1938,310 @@ def api_staff_lockdown():
     _MAINT["at"] = 0.0
     print(f"[Staff Panel] {me} {'locked' if on else 'unlocked'} the website")
     return jsonify({"success": True, "on": on})
+
+
+# ---------------------------------------------------------------- Partnership workspaces
+# The database is the source of truth. Every route below re-checks who the person is and what they may do on the
+# server, and the workspace always comes from their verified membership, never from anything the page claims.
+_PARTNER_LOG = {}
+_PARTNER_OWNER_LOG = {}
+
+
+def _partner_job(jtype: str, params: dict, by: str) -> str:
+    """Asks the bot to do the Discord part (post, DM, roles). The database change was already made here, so a slow or
+    offline bot never loses anything: roles are always recomputed from the database."""
+    if db_owner_jobs is None:
+        return ""
+    jid = uuid.uuid4().hex[:12]
+    try:
+        db_owner_jobs.insert_one({"jid": jid, "type": jtype, "params": params, "by": str(by), "status": "pending",
+                                  "result": "", "created_at": datetime.now(timezone.utc).timestamp()})
+        wake.poke()
+    except Exception as e:
+        print(f"[Partnership Job Error] {e}")
+        return ""
+    return jid
+
+
+def partner_api(fn):
+    from functools import wraps
+
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        uid = str((session.get("user") or {}).get("id", ""))
+        if not uid:
+            return jsonify({"success": False, "error": "Log in with Discord first."}), 401
+        if request.method != "GET" and not request.is_json:
+            return jsonify({"success": False, "error": "Bad request."}), 400
+        if not _rate_ok(_PARTNER_LOG, uid, 90, 60):
+            return jsonify({"success": False, "error": "Too many requests. Wait a moment."}), 429
+        try:
+            return fn(uid, *args, **kwargs)
+        except partners.PartnerError as e:
+            return jsonify({"success": False, "error": e.message}), e.status
+    return wrapper
+
+
+def partner_owner_api(fn):
+    from functools import wraps
+
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        actor = str((session.get("user") or {}).get("id", ""))
+        if request.method != "GET" and not request.is_json:
+            return jsonify({"success": False, "error": "Bad request."}), 400
+        if not _rate_ok(_PARTNER_OWNER_LOG, actor, 120, 60):
+            return jsonify({"success": False, "error": "Too many requests. Wait a moment."}), 429
+        try:
+            return fn(actor, *args, **kwargs)
+        except partners.PartnerError as e:
+            return jsonify({"success": False, "error": e.message}), e.status
+    return wrapper
+
+
+def _applicant_app(a):
+    """What the applicant may see of their own application (no reviewer ids, no delivery errors)."""
+    if not a:
+        return None
+    v = partners.pub_app(a)
+    for k in ("reviewed_by", "notify_error", "posted", "user_id"):
+        v.pop(k, None)
+    thread = v.get("thread") or []
+    v["awaiting_answer"] = a.get("status") == "pending" and bool(thread) and thread[-1].get("from") == "admin"
+    return v
+
+
+@app.route("/api/partner/me")
+@partner_api
+def api_partner_me(uid):
+    can, why = partners.apply_status(PS, uid)
+    wss = []
+    for ws, m in partners.my_workspaces(PS, uid):
+        st = partners.effective_status(ws)
+        wss.append(dict(partners.pub_ws(ws), role=m.get("role"), perms=m.get("perms") or {}, message=partners.STATE_MESSAGES.get(st, "")))
+    pairs = partners.my_invites(PS, uid)
+    names = _names_fast([i.get("invited_by") for i, _ in pairs]) if pairs else {}
+    invites = [dict(partners.pub_invite(i), workspace=w.get("name", ""), invited_by_name=names.get(str(i.get("invited_by")), "")) for i, w in pairs]
+    user = session.get("user") or {}
+    return jsonify({"success": True, "user": {"id": uid, "username": user.get("username", "")},
+                    "application": _applicant_app(partners.latest_application(PS, uid)), "can_apply": can, "apply_reason": why,
+                    "workspaces": wss, "invites": invites, "limits": {"fields": {k: [v[1], v[2]] for k, v in partners.APP_FIELDS.items()}}})
+
+
+@app.route("/api/partner/apply", methods=["POST"])
+@partner_api
+def api_partner_apply(uid):
+    data = request.get_json(silent=True) or {}
+    a = partners.submit_application(PS, uid, data)         # the account id always comes from the login, never from the form
+    _partner_job("partner_notify", {"app_id": a["_id"]}, uid)
+    return jsonify({"success": True, "application": _applicant_app(a)})
+
+
+@app.route("/api/partner/reply", methods=["POST"])
+@partner_api
+def api_partner_reply(uid):
+    data = request.get_json(silent=True) or {}
+    a = partners.latest_application(PS, uid)
+    if not a or a.get("status") != "pending":
+        raise partners.PartnerError("You have no application waiting for an answer.", 409)
+    partners.applicant_reply(PS, uid, a["_id"], data.get("text"))
+    _partner_job("partner_reply", {"app_id": a["_id"]}, uid)
+    return jsonify({"success": True, "application": _applicant_app(partners.latest_application(PS, uid))})
+
+
+@app.route("/api/partner/invite/respond", methods=["POST"])
+@partner_api
+def api_partner_invite_respond(uid):
+    data = request.get_json(silent=True) or {}
+    accept = data.get("accept") is True
+    ws = partners.respond_invite(PS, uid, str(data.get("id", "")), accept)
+    if accept:
+        _partner_job("partner_roles", {"user_ids": [uid]}, uid)
+    return jsonify({"success": True, "accepted": accept, "workspace": (ws or {}).get("name", "")})
+
+
+@app.route("/api/partner/ws/<ws_id>")
+@partner_api
+def api_partner_ws(uid, ws_id):
+    acc = partners.get_access(PS, uid, str(ws_id))
+    if acc["state"] == "none":                              # same answer for "does not exist" and "not yours"
+        return jsonify({"success": False, "error": "That workspace does not exist or you are not part of it."}), 404
+    ws, m = acc["ws"], acc["member"]
+    st = partners.effective_status(ws)
+    base = {"success": True, "workspace": partners.pub_ws(ws), "role": m.get("role"), "perms": m.get("perms") or {},
+            "state": st, "message": partners.STATE_MESSAGES.get(st, "")}
+    if acc["state"] != "ok":
+        return jsonify(base)                                 # a suspended or closed workspace shows its status and nothing else
+    owner = m.get("role") == "owner"
+    members = partners.list_members(PS, ws["_id"])
+    projects = partners.list_projects(PS, ws["_id"], m)
+    invites = partners.list_invites(PS, ws["_id"]) if owner else []
+    names = _names_fast([x["user_id"] for x in members] + [i["user_id"] for i in invites] + [a for p in projects for a in p.get("assignees", [])])
+    base.update({
+        "members": [dict(partners.pub_member(x), name=names.get(x["user_id"], "")) for x in members],
+        "invites": [dict(partners.pub_invite(i), name=names.get(i["user_id"], "")) for i in invites],
+        "projects": [dict(partners.pub_project(p), assignee_names=[names.get(a, a) for a in p.get("assignees", [])]) for p in projects],
+        "can": {"owner": owner, "manage_projects": partners._can_manage(m), "all_projects": partners._can_see_all(m)},
+        "project_statuses": list(partners.PROJECT_STATUSES), "perm_labels": partners.PERM_LABELS,
+        "free_build": bool(owner or (m.get("perms") or {}).get("free_build"))})
+    return jsonify(base)
+
+
+@app.route("/api/partner/ws/<ws_id>/<action>", methods=["POST"])
+@partner_api
+def api_partner_ws_action(uid, ws_id, action):
+    data = request.get_json(silent=True) or {}
+    acc = partners.get_access(PS, uid, str(ws_id))
+    if acc["state"] == "none":
+        return jsonify({"success": False, "error": "That workspace does not exist or you are not part of it."}), 404
+    ws, m = acc["ws"], acc["member"]
+    owner = m.get("role") == "owner"
+    if action == "leave":
+        partners.leave_workspace(PS, ws["_id"], uid)
+        _partner_job("partner_roles", {"user_ids": [uid]}, uid)
+        return jsonify({"success": True})
+    if acc["state"] != "ok":
+        raise partners.PartnerError(partners.STATE_MESSAGES.get(partners.effective_status(ws)) or "This workspace is not active.", 403)
+    if action in ("invite", "revoke_invite", "remove_member", "set_perms") and not owner:
+        raise partners.PartnerError("Only the workspace owner can do that.", 403)
+    if action == "invite":
+        inv = partners.invite_member(PS, ws["_id"], uid, data.get("user_id"), data.get("perms"))
+        _partner_job("partner_invite_dm", {"invite_id": inv["_id"]}, uid)
+        return jsonify({"success": True, "invite": partners.pub_invite(inv)})
+    if action == "revoke_invite":
+        partners.revoke_invite(PS, ws["_id"], str(data.get("id", "")), uid)
+        return jsonify({"success": True})
+    if action == "remove_member":
+        target = str(data.get("user_id", ""))
+        partners.remove_member(PS, ws["_id"], target, uid)
+        _partner_job("partner_roles", {"user_ids": [target]}, uid)
+        return jsonify({"success": True})
+    if action == "set_perms":
+        perms = partners.set_member_perms(PS, ws["_id"], str(data.get("user_id", "")), data.get("perms"), uid)
+        return jsonify({"success": True, "perms": perms})
+    if action == "project_create":
+        return jsonify({"success": True, "project": partners.pub_project(partners.create_project(PS, ws["_id"], m, data))})
+    if action == "project_update":
+        return jsonify({"success": True, "project": partners.pub_project(partners.update_project(PS, ws["_id"], m, str(data.get("id", "")), data))})
+    if action == "project_delete":
+        partners.delete_project(PS, ws["_id"], m, str(data.get("id", "")))
+        return jsonify({"success": True})
+    return jsonify({"success": False, "error": "Unknown action."}), 404
+
+
+def _owner_partner_snapshot():
+    cfg = partners.get_config(PS)
+    lists = {}
+    if db_settings is not None:
+        try:
+            lists = (db_settings.find_one({"_id": "antiraid"}) or {}).get("lists") or {}
+        except Exception as e:
+            print(f"[Owner Partnership Error] {e}")
+    wss = partners.list_workspaces(PS, 200)
+    names = _names_fast([w.get("owner_id") for w in wss[:60]]) if wss else {}
+    return {"success": True, "overview": partners.overview(PS), "config": cfg,
+            "channels": (lists.get("channels") or [])[:250], "main_guild_id": str(partners.MAIN_GUILD_ID),
+            "role_id": str(partners.WORKSPACE_ROLE_ID),
+            "workspaces": [dict(partners.pub_ws(w), owner_name=names.get(str(w.get("owner_id")), ""), members=w.get("member_count", 0),
+                                projects=w.get("project_count", 0)) for w in wss],
+            "applications": [partners.pub_app(a) for a in partners.list_applications(PS, None, 100)],
+            "log": [partners.pub_log(e) for e in partners.recent_log(PS, None, 40)]}
+
+
+@app.route("/api/owner/partners")
+@owner_only
+@partner_owner_api
+def api_owner_partners(actor):
+    return jsonify(_owner_partner_snapshot())
+
+
+@app.route("/api/owner/partners/ws/<ws_id>")
+@owner_only
+@partner_owner_api
+def api_owner_partner_ws(actor, ws_id):
+    d = partners.workspace_detail(PS, str(ws_id))
+    names = _names_fast([m["user_id"] for m in d["members"]] + [i["user_id"] for i in d["invites"]] + [d["ws"].get("owner_id")])
+    return jsonify({"success": True, "workspace": partners.pub_ws(d["ws"], owner_name=names.get(str(d["ws"].get("owner_id")), "")),
+                    "members": [dict(partners.pub_member(m), name=names.get(m["user_id"], ""), status=m.get("status", "")) for m in d["members"]],
+                    "invites": [dict(partners.pub_invite(i), name=names.get(i["user_id"], "")) for i in d["invites"]],
+                    "projects": [partners.pub_project(p) for p in d["projects"]],
+                    "applications": [partners.pub_app(a) for a in d["applications"]],
+                    "log": [partners.pub_log(e) for e in d["log"]]})
+
+
+@app.route("/api/owner/partners/app/<app_id>/decide", methods=["POST"])
+@owner_only
+@partner_owner_api
+def api_owner_partner_decide(actor, app_id):
+    data = request.get_json(silent=True) or {}
+    decision = str(data.get("decision", ""))
+    if decision == "approve":
+        partners.approve_application(PS, str(app_id), actor)
+    elif decision == "deny":
+        partners.deny_application(PS, str(app_id), actor, data.get("reason", ""))
+    else:
+        raise partners.PartnerError("Pick approve or deny.")
+    jid = _partner_job("partner_decision", {"app_id": str(app_id)}, actor)     # roles, the applicant's DM and the channel message
+    return jsonify({"success": True, "job": jid})
+
+
+@app.route("/api/owner/partners/app/<app_id>/resend", methods=["POST"])
+@owner_only
+@partner_owner_api
+def api_owner_partner_resend(actor, app_id):
+    a = PS.apps.find_one({"_id": str(app_id)}) if PS is not None and PS.ready else None
+    if a is None:
+        raise partners.PartnerError("That application does not exist.", 404)
+    if a.get("status") != "pending":
+        raise partners.PartnerError("Only waiting applications can be sent again.", 409)
+    return jsonify({"success": True, "job": _partner_job("partner_notify", {"app_id": str(app_id), "force": True}, actor)})
+
+
+_OWNER_WS_STATUS = {"suspend": "suspended", "reactivate": "active", "close": "closed", "reopen": "active"}
+
+
+@app.route("/api/owner/partners/ws/<ws_id>/action", methods=["POST"])
+@owner_only
+@partner_owner_api
+def api_owner_partner_ws_action(actor, ws_id):
+    data = request.get_json(silent=True) or {}
+    action = str(data.get("action", ""))
+    reason = str(data.get("reason", ""))[:300]
+    wid = str(ws_id)
+    users = []
+    if action in _OWNER_WS_STATUS:
+        partners.set_status(PS, wid, _OWNER_WS_STATUS[action], actor, reason)
+    elif action in ("revoke", "restore"):
+        partners.set_revoked(PS, wid, action == "revoke", actor, reason)
+    elif action == "change_owner":
+        old = (PS.workspaces.find_one({"_id": wid}) or {}).get("owner_id") if PS is not None and PS.ready else None
+        partners.change_owner(PS, wid, data.get("user_id"), actor)
+        users = [str(data.get("user_id", "")).strip(), old]
+    elif action == "remove_member":
+        partners.remove_member(PS, wid, str(data.get("user_id", "")), actor)
+        users = [str(data.get("user_id", ""))]
+    else:
+        raise partners.PartnerError("Unknown action.")
+    jid = _partner_job("partner_roles", {"ws_id": wid, "user_ids": [u for u in users if u]}, actor)
+    return jsonify({"success": True, "job": jid})
+
+
+@app.route("/api/owner/partners/config", methods=["POST"])
+@owner_only
+@partner_owner_api
+def api_owner_partner_config(actor):
+    data = request.get_json(silent=True) or {}
+    cid = partners.set_channel(PS, data.get("channel_id"), actor)
+    return jsonify({"success": True, "channel_id": cid})
+
+
+@app.route("/api/owner/partners/job/<jid>")
+@owner_only
+def api_owner_partner_job(jid):
+    job = db_owner_jobs.find_one({"jid": str(jid)}) if db_owner_jobs is not None else None
+    if not job or not str(job.get("type", "")).startswith("partner_"):
+        return jsonify({"status": "missing"}), 404
+    return jsonify({"status": job["status"], "result": job.get("result", "")})
 
 
 @app.route("/api/staff/job", methods=["POST"])
