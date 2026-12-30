@@ -2023,7 +2023,8 @@ def api_partner_me(uid):
     names = _names_fast([i.get("invited_by") for i, _ in pairs]) if pairs else {}
     invites = [dict(partners.pub_invite(i), workspace=w.get("name", ""), invited_by_name=names.get(str(i.get("invited_by")), "")) for i, w in pairs]
     user = session.get("user") or {}
-    return jsonify({"success": True, "user": {"id": uid, "username": user.get("username", "")},
+    ban = partners.get_ban(PS, uid)
+    return jsonify({"success": True, "user": {"id": uid, "username": user.get("username", "")}, "banned": ban is not None,
                     "application": _applicant_app(partners.latest_application(PS, uid)), "can_apply": can, "apply_reason": why,
                     "workspaces": wss, "invites": invites, "limits": {"fields": {k: [v[1], v[2]] for k, v in partners.APP_FIELDS.items()}}})
 
@@ -2219,8 +2220,10 @@ def _owner_partner_snapshot():
         except Exception as e:
             print(f"[Owner Partnership Error] {e}")
     wss = partners.list_workspaces(PS, 200)
-    names = _names_fast([w.get("owner_id") for w in wss[:60]]) if wss else {}
+    bans = partners.list_bans(PS, 200)
+    names = _names_fast([w.get("owner_id") for w in wss[:60]] + [b.get("user_id") for b in bans[:60]]) if (wss or bans) else {}
     return {"success": True, "overview": partners.overview(PS), "config": cfg,
+            "bans": [partners.pub_ban(b, names.get(str(b.get("user_id")), "")) for b in bans],
             "channels": (lists.get("channels") or [])[:250], "main_guild_id": str(partners.MAIN_GUILD_ID),
             "role_id": str(partners.WORKSPACE_ROLE_ID),
             "workspaces": [dict(partners.pub_ws(w), owner_name=names.get(str(w.get("owner_id")), ""), members=w.get("member_count", 0),
@@ -2305,6 +2308,29 @@ def api_owner_partner_ws_action(actor, ws_id):
     else:
         raise partners.PartnerError("Unknown action.")
     jid = _partner_job("partner_roles", {"ws_id": wid, "user_ids": [u for u in users if u]}, actor)
+    return jsonify({"success": True, "job": jid})
+
+
+@app.route("/api/owner/partners/ban", methods=["POST"])
+@owner_only
+@partner_owner_api
+def api_owner_partner_ban(actor):
+    data = request.get_json(silent=True) or {}
+    target = str(data.get("user_id", "")).strip()
+    if target and (target in OWNER_IDS or user_tier(target)):
+        raise partners.PartnerError("Owners and staff cannot be banned from workspaces.", 409)
+    res = partners.ban_user(PS, target, actor, data.get("reason", ""))
+    jid = _partner_job("partner_roles", {"user_ids": res["users"]}, actor)          # takes the workspace role away from everyone affected
+    return jsonify({"success": True, "job": jid, "suspended": len(res["suspended"])})
+
+
+@app.route("/api/owner/partners/unban", methods=["POST"])
+@owner_only
+@partner_owner_api
+def api_owner_partner_unban(actor):
+    data = request.get_json(silent=True) or {}
+    res = partners.unban_user(PS, str(data.get("user_id", "")).strip(), actor)
+    jid = _partner_job("partner_roles", {"user_ids": res["users"]}, actor)
     return jsonify({"success": True, "job": jid})
 
 

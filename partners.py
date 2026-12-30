@@ -25,6 +25,8 @@ INVITE_DAYS = 7
 CLAIM_SECONDS = 90                 # while one administrator is processing an application nobody else can
 DENY_COOLDOWN = 24 * 3600          # a declined applicant waits a day before applying again
 MAX_MEMBERS = 50
+MAX_OWNED = 5                       # workspaces one person can own at the same time
+BAN_KIND = "ws_ban"                 # bans live in the settings collection as documents with this kind
 MAX_PENDING_INVITES = 25
 MAX_PROJECTS = 200
 MAX_THREAD = 40
@@ -156,6 +158,94 @@ def set_channel(S, channel_id, actor):
     return cid
 
 
+# ------------------------------------------------------------------ bans from workspaces
+def _ban_id(user_id):
+    return f"{BAN_KIND}:{user_id}"
+
+
+def get_ban(S, user_id):
+    """The ban record for this person, or None."""
+    if S is None or not S.ready or not valid_id(user_id):
+        return None
+    return S.settings.find_one({"_id": _ban_id(str(user_id))})
+
+
+def is_banned(S, user_id):
+    return get_ban(S, user_id) is not None
+
+
+def _banned_text(ban):
+    reason = clean((ban or {}).get("reason"), 300)
+    return "You are banned from workspaces for breaking the workspace rules." + (f" Reason: {reason}" if reason else "")
+
+
+def _refuse_if_banned(S, user_id, who="You"):
+    ban = get_ban(S, user_id)
+    if ban is not None:
+        raise PartnerError(_banned_text(ban) if who == "You" else "That person is banned from workspaces.", 403)
+
+
+def list_bans(S, limit=200):
+    require(S)
+    return list(S.settings.find({"kind": BAN_KIND}).sort("at", -1).limit(limit))
+
+
+def ban_user(S, user_id, actor, reason=""):
+    """Bans one person from every workspace feature. They lose their place in every workspace, any waiting
+    application is declined, invitations to them are cancelled and the workspaces they own are suspended
+    (an administrator can reactivate them or give them to someone else). Returns who needs a role update."""
+    require(S)
+    uid = str(user_id or "").strip()
+    if not valid_id(uid):
+        raise PartnerError("Enter a valid Discord ID (a number with 17 to 20 digits).")
+    if uid == str(actor):
+        raise PartnerError("You cannot ban yourself.", 409)
+    reason = clean(reason, 300)
+    t = now()
+    doc = {"_id": _ban_id(uid), "kind": BAN_KIND, "user_id": uid, "reason": reason, "by": str(actor), "at": t}
+    res = S.settings.update_one({"_id": doc["_id"]}, {"$setOnInsert": doc}, upsert=True)      # atomic: two clicks cannot double-ban
+    if res.upserted_id is None:
+        raise PartnerError("That person is already banned from workspaces.", 409)
+    owned = list(S.workspaces.find({"owner_id": uid}))
+    affected_ws = set(m["ws"] for m in S.members.find({"user_id": uid}))
+    S.members.update_many({"user_id": uid, "status": "active"}, {"$set": {"status": "banned"}})
+    suspended = []
+    for w in owned:
+        affected_ws.add(w["_id"])
+        if w.get("status") == "active":
+            S.workspaces.update_one({"_id": w["_id"]}, {"$set": {"status": "suspended", "updated_at": t, "status_by": str(actor),
+                                                                 "status_reason": "The owner was banned from workspaces."}})
+            suspended.append(w["_id"])
+            log(S, w["_id"], actor, "suspend", uid, "The owner was banned from workspaces.")
+    S.invites.update_many({"user_id": uid, "status": "pending"}, {"$set": {"status": "revoked"}})
+    S.apps.update_many({"user_id": uid, "status": "pending"},
+                       {"$set": {"status": "denied", "reviewed_by": str(actor), "reviewed_at": t, "deny_reason": "Banned from workspaces.",
+                                 "claimed_by": "", "claim_until": 0.0}})
+    for ws_id in affected_ws:
+        for p in S.projects.find({"ws": ws_id, "assignees": uid}):
+            S.projects.update_one({"_id": p["_id"]}, {"$pull": {"assignees": uid}})
+    log(S, "", actor, "ban_user", uid, reason)
+    people = {uid}
+    for ws_id in suspended:
+        people.update(member_ids(S, ws_id))
+    return {"ban": doc, "suspended": suspended, "users": sorted(people)}
+
+
+def unban_user(S, user_id, actor):
+    """Lifts the ban and gives back the places the person had. Workspaces that were suspended because of the ban stay
+    suspended until an administrator reactivates them."""
+    require(S)
+    uid = str(user_id or "").strip()
+    if not valid_id(uid):
+        raise PartnerError("Enter a valid Discord ID (a number with 17 to 20 digits).")
+    gone = S.settings.delete_one({"_id": _ban_id(uid)})
+    if gone.deleted_count == 0:
+        raise PartnerError("That person is not banned from workspaces.", 404)
+    S.members.update_many({"user_id": uid, "status": "banned"}, {"$set": {"status": "active"}})
+    log(S, "", actor, "unban_user", uid)
+    return {"users": [uid]}
+
+
 # ------------------------------------------------------------------ applications
 def latest_application(S, user_id):
     require(S)
@@ -174,8 +264,9 @@ def submit_application(S, user_id, form):
         if len(v) < lo:
             raise PartnerError(f"{label} needs at least {lo} characters.")
         vals[key] = v
-    if S.workspaces.find_one({"owner_id": uid}):
-        raise PartnerError("You already have a workspace.", 409)
+    _refuse_if_banned(S, uid)
+    if S.workspaces.count_documents({"owner_id": uid}) >= MAX_OWNED:
+        raise PartnerError(f"You can own up to {MAX_OWNED} workspaces.", 409)
     last = S.apps.find_one({"user_id": uid, "status": "denied"}, sort=[("reviewed_at", -1)])
     if last and now() - float(last.get("reviewed_at") or 0) < DENY_COOLDOWN:
         wait = int((DENY_COOLDOWN - (now() - float(last.get("reviewed_at") or 0))) // 3600) + 1
@@ -216,6 +307,9 @@ def release_claim(S, app_id):
 
 
 def approve_application(S, app_id, actor):
+    waiting = S.apps.find_one({"_id": str(app_id)})
+    if waiting is not None:
+        _refuse_if_banned(S, waiting.get("user_id"), who="That person")
     app = claim_application(S, app_id, actor)
     try:
         ws = _activate_workspace_for(S, app, actor)
@@ -243,7 +337,9 @@ def deny_application(S, app_id, actor, reason=""):
 def _activate_workspace_for(S, app, actor):
     uid = str(app["user_id"])
     t = now()
-    ws = S.workspaces.find_one({"owner_id": uid})
+    ws = S.workspaces.find_one({"app_id": app["_id"]})                   # each application makes its own workspace
+    if ws is None and S.workspaces.count_documents({"owner_id": uid}) >= MAX_OWNED:
+        raise PartnerError(f"That person already owns {MAX_OWNED} workspaces.", 409)
     if ws is None:
         ws = {"_id": uuid.uuid4().hex[:12], "name": clean(app.get("studio"), 80) or "Workspace", "owner_id": uid, "status": "active",
               "revoked": False, "created_at": t, "updated_at": t, "app_id": app["_id"], "created_by": str(actor)}
@@ -256,6 +352,7 @@ def _activate_workspace_for(S, app, actor):
 
 
 def _put_member(S, ws_id, uid, role, perms, actor):
+    _refuse_if_banned(S, uid, who="That person")
     S.members.update_one({"_id": f"{ws_id}:{uid}"},
                          {"$set": {"ws": str(ws_id), "user_id": str(uid), "role": role, "perms": perms, "status": "active"},
                           "$setOnInsert": {"added_at": now(), "added_by": str(actor)}}, upsert=True)
@@ -322,8 +419,11 @@ def apply_status(S, user_id):
     """Can this person send an application right now? Returns (can_apply, reason)."""
     require(S)
     uid = str(user_id)
-    if S.workspaces.find_one({"owner_id": uid}):
-        return False, "You already have a workspace."
+    ban = get_ban(S, uid)
+    if ban is not None:
+        return False, _banned_text(ban)
+    if S.workspaces.count_documents({"owner_id": uid}) >= MAX_OWNED:
+        return False, f"You can own up to {MAX_OWNED} workspaces."
     if S.apps.find_one({"user_id": uid, "status": "pending"}):
         return False, "Your application is waiting for review."
     last = S.apps.find_one({"user_id": uid, "status": "denied"}, sort=[("reviewed_at", -1)])
@@ -439,8 +539,9 @@ def change_owner(S, ws_id, new_owner_id, actor):
         raise PartnerError("That workspace does not exist.", 404)
     if ws["owner_id"] == nid:
         raise PartnerError("That person already owns this workspace.", 409)
-    if S.workspaces.find_one({"owner_id": nid}):
-        raise PartnerError("That person already owns another workspace.", 409)
+    _refuse_if_banned(S, nid, who="That person")
+    if S.workspaces.count_documents({"owner_id": nid}) >= MAX_OWNED:
+        raise PartnerError(f"That person already owns {MAX_OWNED} workspaces.", 409)
     old = ws["owner_id"]
     S.workspaces.update_one({"_id": ws["_id"]}, {"$set": {"owner_id": nid, "updated_at": now()}})
     _put_member(S, ws["_id"], nid, "owner", dict(OWNER_PERMS), actor)
@@ -492,6 +593,7 @@ def invite_member(S, ws_id, actor, target_id, perms=None):
     ws = S.workspaces.find_one({"_id": str(ws_id)})
     if ws is None or effective_status(ws) != "active":
         raise PartnerError("This workspace is not active.", 403)
+    _refuse_if_banned(S, tid, who="That person")
     if S.members.find_one({"_id": f"{ws['_id']}:{tid}", "status": "active"}):
         raise PartnerError("That person is already in this workspace.", 409)
     _expire_invites(S)
@@ -528,6 +630,8 @@ def my_invites(S, user_id):
 def respond_invite(S, user_id, invite_id, accept):
     require(S)
     uid = str(user_id)
+    if accept:
+        _refuse_if_banned(S, uid)
     inv = S.invites.find_one({"_id": str(invite_id), "user_id": uid})
     if inv is None:
         raise PartnerError("That invitation does not exist.", 404)
@@ -873,6 +977,7 @@ def overview(S):
     for st in ("active", "suspended", "closed"):
         out[st] = S.workspaces.count_documents({"status": st})
     out["revoked"] = S.workspaces.count_documents({"revoked": True})
+    out["banned"] = S.settings.count_documents({"kind": BAN_KIND})
     return out
 
 
@@ -954,6 +1059,10 @@ def pub_project(p):
     return {"id": p["_id"], "name": p.get("name", ""), "client": p.get("client", ""), "description": p.get("description", ""),
             "status": p.get("status", "planning"), "due": p.get("due", ""), "assignees": p.get("assignees", []),
             "created_by": p.get("created_by", ""), "updated": iso(p.get("updated_at"))}
+
+
+def pub_ban(b, name=""):
+    return {"user_id": b.get("user_id", ""), "name": name, "reason": b.get("reason", ""), "by": b.get("by", ""), "at": iso(b.get("at"))}
 
 
 def pub_log(e):

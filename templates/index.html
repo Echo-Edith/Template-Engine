@@ -1736,6 +1736,13 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <div id="pto-detail"></div>
 </div>
 <div class="editor-card">
+<div class="label-heading">Banned from workspaces</div>
+<p class="own-note" style="margin-top:0;">Ban someone who breaks the workspace rules. They lose their place in every workspace and cannot apply or be invited. A waiting application is declined, and workspaces they own are suspended until you reactivate them or give them to someone else. Owners and staff cannot be banned.</p>
+<div class="own-row"><input class="form-control" id="pto-ban-id" inputmode="numeric" maxlength="20" placeholder="Discord ID to ban"></div>
+<div class="own-row"><input class="form-control" id="pto-ban-reason" maxlength="300" placeholder="Reason (they see it, and it is saved in the log)"><button class="btn-glass own-small" onclick="ptoBan(this)"><i class="fa-solid fa-ban"></i> Ban</button></div>
+<div id="pto-bans" class="own-note">Loading...</div>
+</div>
+<div class="editor-card">
 <div class="label-heading">Recent activity</div>
 <div id="pto-log" class="own-note">Loading...</div>
 </div>
@@ -4283,17 +4290,20 @@ async function ptApi(url, body) {
     if (!r.ok && !j.error) j.error = 'Error ' + r.status;
     return j;
 }
-const PT = {me: null, ws: null, wsId: '', tab: 'team', client: ''};
+const PT = {me: null, ws: null, wsId: '', tab: 'team', client: '', list: false};
 const PT_PERM_ORDER = ['free_build', 'approve_builds', 'manage_projects', 'all_projects'];
 const PT_STATE_LABEL = {active: 'Active', suspended: 'Suspended', closed: 'Closed', revoked: 'Access revoked', pending: 'Pending', approved: 'Approved', denied: 'Declined'};
 function ptPill(st) { return '<span class="pt-pill ' + escapeHtml(st) + '">' + escapeHtml(PT_STATE_LABEL[st] || st) + '</span>'; }
 function ptV(id) { const e = document.getElementById(id); return e ? e.value : ''; }
-function openPartner() { navigateTo('page-partner'); ptLoad(); }
+function openPartner() { PT.list = false; navigateTo('page-partner'); ptLoad(); }
 async function ptLoad() {
     const j = await ptApi('/api/partner/me');
     if (!j.success) { document.getElementById('pt-root').innerHTML = ptPerks() + '<div class="editor-card pt-card"><p class="pt-sub">' + escapeHtml(j.error || 'Could not load this page.') + '</p></div>'; return; }
     PT.me = j;
-    if (PT.wsId && j.workspaces.some(w => w.id === PT.wsId)) await ptLoadWs(PT.wsId); else { PT.wsId = ''; ptRender(); }
+    // someone with exactly one workspace (and nothing waiting for them) goes straight into it; otherwise they pick from their list
+    const app = j.application, waiting = j.invites.length > 0 || (app && app.status === 'pending');
+    if (!PT.wsId && !PT.list && !j.banned && j.workspaces.length === 1 && !waiting) PT.wsId = j.workspaces[0].id;
+    if (PT.wsId && !j.banned && j.workspaces.some(w => w.id === PT.wsId)) await ptLoadWs(PT.wsId); else { PT.wsId = ''; ptRender(); }
 }
 function ptPerks() {
     return '<div class="editor-card pt-card"><div class="label-heading">What a workspace gives you</div><div class="pt-perks">'
@@ -4305,7 +4315,12 @@ function ptPerks() {
 }
 function ptRender() {
     PT.ws = null;
-    const d = PT.me; let h = ptPerks();
+    const d = PT.me; let h = '';
+    if (d.banned) {
+        document.getElementById('pt-root').innerHTML = '<div class="editor-card pt-card"><div class="label-heading">Workspaces</div><div class="pt-notice warn"><i class="fa-solid fa-ban"></i> ' + escapeHtml(d.apply_reason || 'You are banned from workspaces.') + '</div></div>';
+        return;
+    }
+    if (!d.workspaces.length) h += ptPerks();               // the sales pitch is only for people who have no workspace yet
     if (d.invites.length) {
         h += '<div class="editor-card pt-card"><div class="label-heading">Invitations</div>' + d.invites.map(i =>
             '<div class="pt-row"><div><b>' + escapeHtml(i.workspace) + '</b><small>Invited by ' + escapeHtml(i.invited_by_name || 'the owner') + '. Expires ' + escapeHtml(i.expires) + '.</small></div>'
@@ -4334,15 +4349,15 @@ function ptApplicationHtml(d) {
         if (a.awaiting_answer) h += '<label class="pt-field">Your answer<textarea id="pt-reply" maxlength="1500" placeholder="Write your answer to the team"></textarea></label>'
             + '<div class="pt-actions"><button class="btn-glass" onclick="ptReply(this)"><i class="fa-solid fa-paper-plane"></i> Send answer</button></div>';
         h += '</div>';
-    } else if (a && a.status === 'denied' && !hasWs) {
+    } else if (a && a.status === 'denied') {
         h += '<div class="editor-card pt-card"><div class="label-heading">Your application</div><h2>' + escapeHtml(a.studio) + ' ' + ptPill('denied') + '</h2>'
             + '<p class="pt-sub">Reviewed ' + escapeHtml(a.reviewed) + '.' + (a.deny_reason ? ' Reason: ' + escapeHtml(a.deny_reason) : '') + '</p>' + ptThreadHtml(a) + '</div>';
     }
     if (d.can_apply) {
         const f = d.limits.fields;
-        h += '<div class="editor-card pt-card"><div class="label-heading">Apply for a workspace</div>'
+        h += '<div class="editor-card pt-card"><div class="label-heading">' + (hasWs ? 'Apply for another workspace' : 'Apply for a workspace') + '</div>'
             + '<p class="pt-sub">Tell us about your studio or team. Applications are reviewed by hand.</p>'
-            + '<div class="pt-actions"><button class="btn-glass" id="pt-open-form" onclick="ptToggleForm(true)"><i class="fa-solid fa-handshake"></i> Apply for Workspace</button></div>'
+            + '<div class="pt-actions"><button class="btn-glass" id="pt-open-form" onclick="ptToggleForm(true)"><i class="fa-solid fa-handshake"></i> ' + (hasWs ? 'Apply for another workspace' : 'Apply for Workspace') + '</button></div>'
             + '<div id="pt-form" hidden>'
             + '<label class="pt-field">Your name<input class="form-control" id="pt-f-name" maxlength="' + f.name[1] + '" autocomplete="name"></label>'
             + '<label class="pt-field">Studio or organization name<input class="form-control" id="pt-f-studio" maxlength="' + f.studio[1] + '"></label>'
@@ -4352,7 +4367,7 @@ function ptApplicationHtml(d) {
             + '<label class="pt-field">Discord account ID<input class="form-control" id="pt-f-id" value="' + escapeHtml(d.user.id) + '" readonly></label></div>'
             + '<div class="pt-actions"><button class="btn-glass" id="pt-send" onclick="ptApply(this)"><i class="fa-solid fa-paper-plane"></i> Send application</button>'
             + '<button class="btn-glass btn-secondary-link" onclick="ptToggleForm(false)">Cancel</button></div></div></div>';
-    } else if (!hasWs && !(a && a.status === 'pending')) {
+    } else if (!(a && a.status === 'pending')) {
         h += '<div class="editor-card pt-card"><p class="pt-sub">' + escapeHtml(d.apply_reason || 'You cannot apply right now.') + '</p></div>';
     }
     return h;
@@ -4384,7 +4399,7 @@ async function ptLoadWs(id) {
     if (!j.success) { ptMsg(j.error || 'Could not open the workspace.', false); PT.wsId = ''; ptRender(); return; }
     PT.ws = j; ptRenderWs();
 }
-function ptBack() { PT.wsId = ''; PT.ws = null; ptLoad(); }
+function ptBack() { PT.wsId = ''; PT.ws = null; PT.list = true; ptLoad(); }
 function ptTabs(w, can) {
     const waiting = (w.builds || []).filter(b => b.status === 'awaiting_approval').length;
     const tabs = [['team', 'Team', 'fa-user-group'], ['projects', 'Projects', 'fa-list-check'], ['create', 'Create server', 'fa-hammer'],
@@ -4397,7 +4412,7 @@ function ptTab(name) { PT.tab = name; ptRenderWs(); }
 function ptRenderWs() {
     const w = PT.ws, can = w.can || {}, root = document.getElementById('pt-root');
     if (PT.tab === 'settings' && !can.owner) PT.tab = 'team';
-    let h = '<button class="btn-glass btn-secondary-link" onclick="ptBack()"><i class="fa-solid fa-arrow-left"></i> All workspaces</button>'
+    let h = '<button class="btn-glass btn-secondary-link" onclick="ptBack()"><i class="fa-solid fa-arrow-left"></i> Your workspaces' + (PT.me && PT.me.invites.length ? ' (' + PT.me.invites.length + ' new invitation' + (PT.me.invites.length === 1 ? '' : 's') + ')' : '') + '</button>'
         + '<div class="editor-card pt-card" style="margin-top:12px;"><h2>' + escapeHtml(w.workspace.name) + ' ' + ptPill(w.state) + '</h2>'
         + '<p class="pt-sub">' + (w.role === 'owner' ? 'You own this workspace.' : 'You are an employee in this workspace.') + '</p>';
     if (w.state !== 'active') {
@@ -4874,7 +4889,7 @@ async function ptoLoad() {
 }
 function ptoRender() {
     const d = PTO.data, o = d.overview;
-    document.getElementById('pto-stats').innerHTML = [['Workspaces', o.total], ['Active', o.active], ['Waiting', o.pending_applications], ['Suspended', o.suspended], ['Closed', o.closed], ['Revoked', o.revoked]]
+    document.getElementById('pto-stats').innerHTML = [['Workspaces', o.total], ['Active', o.active], ['Waiting', o.pending_applications], ['Suspended', o.suspended], ['Closed', o.closed], ['Revoked', o.revoked], ['Banned', o.banned || 0]]
         .map(x => '<div><b>' + x[1] + '</b><small>' + x[0] + '</small></div>').join('');
     document.getElementById('pto-info').textContent = 'Approved workspaces get the workspace role (' + d.role_id + ') in server ' + d.main_guild_id + '. The database decides who has access; the role follows it.';
     const sel = document.getElementById('pto-chan'), cur = d.config.channel_id;
@@ -4885,6 +4900,9 @@ function ptoRender() {
     document.getElementById('pto-wss').innerHTML = d.workspaces.length ? d.workspaces.map(w => '<div class="own-list-item"><span><b>' + escapeHtml(w.name) + '</b> ' + ptoPill(w.state)
         + '<br><small>Owner: ' + escapeHtml(w.owner_name || w.owner_id) + ' (' + escapeHtml(w.owner_id) + ') &middot; ' + w.members + ' people &middot; ' + w.projects + ' projects</small></span>'
         + '<button class="btn-glass own-small" onclick="ptoOpenWs(\'' + escapeHtml(w.id) + '\')">Manage</button></div>').join('') : 'No workspaces yet. They appear when you approve an application.';
+    document.getElementById('pto-bans').innerHTML = (d.bans || []).length ? d.bans.map(b => '<div class="own-list-item"><span><b>' + escapeHtml(b.name || b.user_id) + '</b><br><small>' + escapeHtml(b.user_id)
+        + (b.reason ? ' &middot; ' + escapeHtml(b.reason) : '') + ' &middot; by ' + escapeHtml(b.by) + ' &middot; ' + escapeHtml(b.at) + '</small></span>'
+        + '<button class="btn-glass btn-secondary-link own-small" onclick="ptoUnban(\'' + escapeHtml(b.user_id) + '\', this)">Unban</button></div>').join('') : 'Nobody is banned.';
     document.getElementById('pto-log').innerHTML = ptoLogHtml(d.log);
 }
 function ptoRenderApps() {
@@ -4953,7 +4971,8 @@ async function ptoOpenWs(id, quiet) {
         + '<div class="own-row">' + acts.map(a => '<button class="btn-glass btn-secondary-link" onclick="ptoWsAction(\'' + escapeHtml(w.id) + '\', \'' + a[0] + '\', this)"><i class="fa-solid ' + a[2] + '"></i> ' + a[1] + '</button>').join('') + '</div>'
         + '<div class="own-row"><input class="form-control" id="pto-owner-id" inputmode="numeric" maxlength="20" placeholder="New owner Discord ID"><button class="btn-glass own-small" onclick="ptoWsAction(\'' + escapeHtml(w.id) + '\', \'change_owner\', this)">Change owner</button></div>'
         + '<h4>People (' + j.members.length + ')</h4>' + j.members.map(m => '<div class="own-list-item"><span><b>' + escapeHtml(m.name || m.user_id) + '</b> ' + (m.role === 'owner' ? '<span class="pt-pill active">Owner</span>' : '') + '<br><small>' + escapeHtml(m.user_id) + (m.role === 'owner' ? '' : ' &middot; ' + Object.keys(m.perms).filter(k => m.perms[k]).join(', ').replace(/_/g, ' ')) + '</small></span>'
-            + (m.role === 'owner' ? '' : '<button class="btn-glass btn-secondary-link own-small" onclick="ptoWsAction(\'' + escapeHtml(w.id) + '\', \'remove_member\', this, \'' + escapeHtml(m.user_id) + '\')">Remove</button>') + '</div>').join('')
+            + '<span style="display:flex;gap:6px;flex:0 0 auto;white-space:nowrap;">' + (m.role === 'owner' ? '' : '<button class="btn-glass btn-secondary-link own-small" onclick="ptoWsAction(\'' + escapeHtml(w.id) + '\', \'remove_member\', this, \'' + escapeHtml(m.user_id) + '\')">Remove</button>')
+            + '<button class="btn-glass btn-secondary-link own-small" onclick="ptoBan(this, \'' + escapeHtml(m.user_id) + '\')"><i class="fa-solid fa-ban"></i> Ban</button></span></div>').join('')
         + (j.invites.length ? '<h4>Pending invitations (' + j.invites.length + ')</h4>' + j.invites.map(i => '<div class="own-list-item"><span>' + escapeHtml(i.name || i.user_id) + ' <small>' + escapeHtml(i.user_id) + ' &middot; expires ' + escapeHtml(i.expires) + '</small></span></div>').join('') : '')
         + '<h4>Projects (' + j.projects.length + ')</h4>' + (j.projects.length ? j.projects.slice(0, 20).map(p => '<div class="own-list-item"><span>' + escapeHtml(p.name) + ' <small>' + escapeHtml(p.status) + (p.client ? ' &middot; ' + escapeHtml(p.client) : '') + '</small></span></div>').join('') : '<p>None.</p>')
         + '<h4>Builds (' + (j.builds || []).length + ')</h4>' + ((j.builds || []).length ? j.builds.slice(0, 30).map(b => '<div class="own-list-item"><span><b>' + escapeHtml(b.server_name) + '</b> <span class="pt-pill ' + escapeHtml(b.status) + '">' + escapeHtml(b.label) + '</span><br><small>By ' + escapeHtml(b.name || b.user_id) + (b.client ? ' &middot; client ' + escapeHtml(b.client) : '') + ' &middot; ' + escapeHtml(b.created) + ' &middot; server ' + escapeHtml(b.target_server_id) + (b.detail ? ' &middot; ' + escapeHtml(b.detail) : '') + '</small></span></div>').join('') : '<p>Nothing was built from this workspace yet.</p>')
@@ -4971,6 +4990,22 @@ async function ptoWsAction(id, action, btn, userId) {
     btn.disabled = true; const j = await ownApi('/api/owner/partners/ws/' + encodeURIComponent(id) + '/action', body); btn.disabled = false;
     if (!j.success) { ownMsg(j.error || 'That did not work.', false); return; }
     await ptoJobResult(j.job, 'Saved.'); ptoLoad();
+}
+
+async function ptoBan(btn, userId) {
+    const id = userId || ptV('pto-ban-id').trim(), reason = userId ? ptV('pto-ws-reason') : ptV('pto-ban-reason');
+    if (!id) { ownMsg('Enter the Discord ID of the person to ban.', false); return; }
+    if (!confirm('Ban ' + id + ' from workspaces? They lose their place in every workspace, and workspaces they own are suspended.')) return;
+    btn.disabled = true; const j = await ownApi('/api/owner/partners/ban', {user_id: id, reason}); btn.disabled = false;
+    if (!j.success) { ownMsg(j.error || 'That did not work.', false); return; }
+    document.getElementById('pto-ban-id').value = ''; document.getElementById('pto-ban-reason').value = '';
+    await ptoJobResult(j.job, 'Banned.' + (j.suspended ? ' ' + j.suspended + ' workspace' + (j.suspended === 1 ? '' : 's') + ' suspended.' : '')); ptoLoad();
+}
+async function ptoUnban(id, btn) {
+    if (!confirm('Lift the ban for ' + id + '? They get their places back. Workspaces suspended by the ban stay suspended until you reactivate them.')) return;
+    btn.disabled = true; const j = await ownApi('/api/owner/partners/unban', {user_id: id}); btn.disabled = false;
+    if (!j.success) { ownMsg(j.error || 'That did not work.', false); return; }
+    await ptoJobResult(j.job, 'Ban lifted.'); ptoLoad();
 }
 
 // ---------- Owner Panel: Sales editor ----------
