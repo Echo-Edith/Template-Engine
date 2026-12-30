@@ -1976,16 +1976,6 @@ def is_payment_exempt(user_id) -> bool:
     return str(user_id) in set(list_payment_exempt())
 
 
-def partner_free(user_id) -> bool:
-    """True for studios with an active workspace and for employees they gave the free-build benefit to. It is only asked
-    when a charge would otherwise happen, and it reads the database fresh, so suspending a workspace takes effect on the next build."""
-    try:
-        return partners.is_partner_free(PARTNER_STORE, user_id)
-    except Exception as e:
-        print(f"[Partner Free Check Error] {e!r}")
-        return False
-
-
 def add_payment_exempt(user_id, by: str = "") -> bool:
     """Lets this user build without paying. Returns False if it could not be saved to the database."""
     uid = str(user_id)
@@ -2159,6 +2149,11 @@ def set_build_status(build_id, user_id, stage: str, detail: str = "", done: int 
     LOCAL_BUILD_STATUS[str(build_id)] = doc
     if len(LOCAL_BUILD_STATUS) > 300:
         LOCAL_BUILD_STATUS.pop(next(iter(LOCAL_BUILD_STATUS)))
+    link = WS_BUILD_LINK.get(str(build_id))
+    if link and stage in ("done", "failed"):        # keeps the workspace's build log in step; "building" is set by the gate
+        partners.build_progress(PARTNER_STORE, link, stage, detail)
+        if len(WS_BUILD_LINK) > 300:
+            WS_BUILD_LINK.pop(next(iter(WS_BUILD_LINK)), None)
     if db_settings is not None:
         try:
             db_settings.update_one({"_id": f"build:{build_id}"}, {"$set": doc}, upsert=True)
@@ -2180,6 +2175,7 @@ def build_limit_embed(limit: int, reset_unix: int) -> discord.Embed:
 
 
 DESIGN_DONE: set = set()  # design messages already handled (so the DM is sent once)
+WS_BUILD_LINK: dict = {}  # design message id -> workspace build id, for builds started from a Workspace tab
 LOCAL_PRICES: Dict[str, int] = {}
 
 
@@ -6387,6 +6383,21 @@ class FeaturesCog(commands.Cog):
         submitting_user_id = str(payload.get("submitting_user_id", "0"))
         target_guild_id = str(payload.get("target_server_id", "0")).strip()
         build_id = str(message_id)
+        ws_build = None                                     # set when this came from a Workspace tab and the workspace still allows it
+        ws_build_id = str(payload.get("workspace_build_id") or "")
+        if ws_build_id:
+            try:
+                verdict, why, ws_build = await asyncio.to_thread(partners.build_gate, PARTNER_STORE, ws_build_id, submitting_user_id, target_guild_id)
+            except Exception as e:
+                print(f"[Workspace Build Gate Error] {e!r}")
+                verdict, why = "reject", "The workspace system is not available right now. Try again in a moment."
+            if verdict == "hold":
+                set_build_status(build_id, submitting_user_id, "waiting_approval", why)
+                return
+            if verdict == "reject":
+                set_build_status(build_id, submitting_user_id, "failed", why)
+                return
+            WS_BUILD_LINK[build_id] = ws_build_id
         set_build_status(build_id, submitting_user_id, "received", "The bot got your design.")
         layout = payload.get("layout", {})
         is_premium_submission = payload.get("is_premium", False)
@@ -6427,7 +6438,7 @@ class FeaturesCog(commands.Cog):
                 return
 
         exempt = is_standard and is_payment_exempt(submitting_user_id)  # owner let this person build for free
-        partner = is_standard and not exempt and not is_free_mode() and await asyncio.to_thread(partner_free, submitting_user_id)   # a partner workspace builds free even while the price is on
+        partner = is_standard and not exempt and not is_free_mode() and ws_build is not None   # only a build made from the Workspace tab is free, never a personal one
         if is_standard and not is_free_mode() and not exempt and not partner:
             set_build_status(build_id, submitting_user_id, "waiting_payment", "Open your Discord DMs and choose how to pay (points or TE Premium).")
             print(f"[Frontend Direct DM] Initiating direct DM with 5 retries to submitter {submitting_user_id} before logging...")

@@ -1,4 +1,4 @@
-"""Partnerships on the bot side.
+"""Workspaces on the bot side.
 
 The website saves applications and decisions in the database (see partners.py). This file is the Discord half:
 it posts each application with Allow, Deny and Ask buttons, DMs the applicant, keeps the workspace role in sync
@@ -6,6 +6,7 @@ with the database, and runs the small jobs the website queues. The database is a
 role is only a label, and nothing here trusts a role to decide who may do what.
 """
 import asyncio
+import json
 from typing import Optional
 
 import discord
@@ -75,7 +76,7 @@ class PartnerReviewButton(discord.ui.DynamicItem[discord.ui.Button], template=r"
             await interaction.response.send_message(embed=F.embed_err("Not allowed", "Only the owner can review workspace applications."), ephemeral=True)
             return
         if store() is None or not store().ready:
-            await interaction.response.send_message(embed=F.embed_err("No database", "The partnership system needs the database."), ephemeral=True)
+            await interaction.response.send_message(embed=F.embed_err("No database", "The workspace system needs the database."), ephemeral=True)
             return
         if self.act == "ask":
             await interaction.response.send_modal(AskModal(self.app_id))
@@ -145,7 +146,7 @@ class AskModal(discord.ui.Modal, title="Ask the applicant"):
             return
         app = await asyncio.to_thread(lambda: s.apps.find_one({"_id": self.app_id}))
         embed = discord.Embed(title=str(self.qtitle), description=str(self.qtext), color=F.COLOR_PURPLE)
-        embed.set_footer(text="About your Workspace application. Press Answer, or reply on the Partnership page of the website.")
+        embed.set_footer(text="About your Workspace application. Press Answer, or reply on the Workspace page of the website.")
         view = discord.ui.View(timeout=None)
         view.add_item(PartnerReplyButton(self.app_id))
         if SITE():
@@ -154,7 +155,7 @@ class AskModal(discord.ui.Modal, title="Ask the applicant"):
         if not ok:
             await asyncio.to_thread(P.set_notify_state, s, self.app_id, dm_failed=True)
         await refresh_message(interaction.client, self.app_id)
-        text = "The question was sent to the applicant by DM." if ok else f"Could not DM the applicant ({why}). The question is saved, and they can read and answer it on the Partnership page of the website."
+        text = "The question was sent to the applicant by DM." if ok else f"Could not DM the applicant ({why}). The question is saved, and they can read and answer it on the Workspace page of the website."
         await interaction.followup.send(embed=F.embed_ok("Question saved", text) if ok else F.embed_info("Question saved", text, F.COLOR_GOLD), ephemeral=True)
 
 
@@ -193,6 +194,70 @@ async def dm_user(bot, user_id, embed: Optional[discord.Embed] = None, view: Opt
         return False, "Discord did not accept the message"
 
 
+def _site_view():
+    if not SITE():
+        return None
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(label="Open website", style=discord.ButtonStyle.link, url=SITE()))
+    return view
+
+
+async def notify_build_waiting(bot, b: dict) -> str:
+    """Tells the people who can approve that a build is waiting. Best effort, never more than a few DMs."""
+    s = store()
+    ws = await asyncio.to_thread(lambda: s.workspaces.find_one({"_id": b["ws"]}))
+    ids = [u for u in await asyncio.to_thread(P.approver_ids, s, b["ws"]) if u != b["user_id"]][:5]
+    e = discord.Embed(title="A build is waiting for approval", color=0xB4A7F5,
+                      description=f"<@{b['user_id']}> wants to build **{_cut(b.get('server_name'), 80)}** from the **{_cut(ws.get('name') if ws else 'your workspace', 60)}** workspace.")
+    e.add_field(name="Target server", value=f"`{b.get('target_server_id', '')}`", inline=True)
+    c = b.get("counts") or {}
+    e.add_field(name="Design", value=f"{c.get('categories', 0)} categories, {c.get('channels', 0)} channels, {c.get('roles', 0)} roles", inline=True)
+    if b.get("prompt"):
+        e.add_field(name="Prompt", value=_cut(b["prompt"], 300), inline=False)
+    e.set_footer(text="Approve or decline it on the Workspace page of the website, under Builds.")
+    sent = 0
+    for uid in ids:
+        ok, _why = await dm_user(bot, uid, embed=e, view=_site_view())
+        sent += 1 if ok else 0
+    return f"{sent} of {len(ids)} approvers were told."
+
+
+async def finish_build_decision(bot, b: dict) -> str:
+    """An approver answered. Approved builds start now, from the saved design. Declined ones are closed and the person is told."""
+    mid = str(b.get("message_id") or "")
+    approved = b.get("status") == "approved"
+    note = f"\nNote: {_cut(b.get('note'), 200)}" if b.get("note") else ""
+    if approved:
+        if not mid.isdigit() or not str(b.get("channel_id") or "").isdigit():
+            F.set_build_status(mid, b["user_id"], "failed", "This build could not be started. Submit it again.")
+            await asyncio.to_thread(P.build_progress, store(), b["_id"], "failed", "The log message is missing.")
+            return "The build had no log message, so it was not started."
+        channel = bot.get_channel(int(b["channel_id"])) or await bot.fetch_channel(int(b["channel_id"]))
+        cog = bot.get_cog("FeaturesCog")
+        if cog is None:
+            raise ValueError("The build system is not loaded.")
+        try:
+            await channel.get_partial_message(int(mid)).reply(f"Approved by <@{b.get('decided_by', '')}>. The build is starting.", allowed_mentions=NO_PINGS, mention_author=False)
+        except Exception as e:
+            print(f"[Partner Build Reply Error] {e!r}")
+        F.DESIGN_DONE.discard(int(mid))                       # it was held earlier, so it must be allowed to run once now
+        await cog.process_design_submission(int(mid), channel, json.dumps(P.release_payload(b)).encode("utf-8"))
+        text = f"Your build **{_cut(b.get('server_name'), 80)}** was approved and has started.{note}"
+        color = F.COLOR_GREEN
+    else:
+        F.set_build_status(mid, b["user_id"], "failed", "A workspace approver declined this build.")
+        text = f"Your build **{_cut(b.get('server_name'), 80)}** was declined by a workspace approver.{note}"
+        color = F.COLOR_RED
+        try:
+            if mid.isdigit() and str(b.get("channel_id") or "").isdigit():
+                ch = bot.get_channel(int(b["channel_id"])) or await bot.fetch_channel(int(b["channel_id"]))
+                await ch.get_partial_message(int(mid)).reply(f"Declined by <@{b.get('decided_by', '')}>.", allowed_mentions=NO_PINGS, mention_author=False)
+        except Exception as e:
+            print(f"[Partner Build Reply Error] {e!r}")
+    ok, why = await dm_user(bot, b["user_id"], embed=discord.Embed(title="Workspace build", description=text, color=color), view=_site_view())
+    return ("Approved and started" if approved else "Declined") + ("; the person was told." if ok else f"; could not DM them ({why}).")
+
+
 def review_view(app_id: str) -> discord.ui.View:
     view = discord.ui.View(timeout=None)
     for act in ("allow", "deny", "ask"):
@@ -221,7 +286,7 @@ async def post_application(bot, app_id: str, force: bool = False) -> str:
         return "Already posted."
     cid = (await asyncio.to_thread(P.get_config, s)).get("channel_id")
     if not cid:
-        msg = "No application channel is set yet. Choose one in the Owner Panel under Partnerships, then press Resend."
+        msg = "No application channel is set yet. Choose one in the Owner Panel under Workspaces, then press Resend."
         await asyncio.to_thread(P.set_notify_state, s, app_id, notify_error=msg)
         return msg
     try:
@@ -333,7 +398,7 @@ async def finish_decision(bot, app_id: str) -> list:
         res = await sync_roles(bot, [uid])
         notes.append(f"Workspace role: {res.get(uid, 'not changed')}.")
         embed = discord.Embed(title="Your Workspace is ready", color=F.COLOR_GREEN,
-                              description=f"Your application for **{_cut(app.get('studio'), 80)}** was approved.\n\nOpen the **Partnership** page on the website to invite your team and set up your projects. "
+                              description=f"Your application for **{_cut(app.get('studio'), 80)}** was approved.\n\nOpen the **Workspace** page on the website to invite your team and set up your projects. "
                                           "Servers you build through Tobi are free for you and for employees you give that benefit.")
     elif app.get("status") == "denied":
         reason = f"\n\n**Reason:** {_cut(app.get('deny_reason'), 300)}" if app.get("deny_reason") else ""
@@ -346,7 +411,7 @@ async def finish_decision(bot, app_id: str) -> list:
         view = discord.ui.View()
         view.add_item(discord.ui.Button(label="Open website", style=discord.ButtonStyle.link, url=f"{SITE()}"))
     ok, why = await dm_user(bot, uid, embed=embed, view=view)
-    notes.append("Applicant notified by DM." if ok else f"Could not DM the applicant ({why}). They will see the result on the Partnership page.")
+    notes.append("Applicant notified by DM." if ok else f"Could not DM the applicant ({why}). They will see the result on the Workspace page.")
     if not ok:
         await asyncio.to_thread(P.set_notify_state, s, app_id, dm_failed=True)
     await refresh_message(bot, app_id)
@@ -360,7 +425,7 @@ async def run_partner_job(bot, job: dict) -> str:
     p = job.get("params") or {}
     s = store()
     if s is None or not s.ready:
-        raise ValueError("The partnership system needs the database.")
+        raise ValueError("The workspace system needs the database.")
     if t == "partner_notify":
         return await post_application(bot, str(p.get("app_id", "")), force=bool(p.get("force")))
     if t == "partner_decision":
@@ -383,14 +448,25 @@ async def run_partner_job(bot, job: dict) -> str:
             return "The invitation is no longer pending."
         ws = await asyncio.to_thread(lambda: s.workspaces.find_one({"_id": inv["ws"]}))
         embed = discord.Embed(title="You were invited to a workspace", color=F.COLOR_PURPLE,
-                              description=f"**{_cut(ws.get('name') if ws else 'A workspace', 80)}** invited you to join their team on Tobi.\n\nOpen the **Partnership** page on the website to accept or decline. The invitation expires in {P.INVITE_DAYS} days.")
+                              description=f"**{_cut(ws.get('name') if ws else 'A workspace', 80)}** invited you to join their team on Tobi.\n\nOpen the **Workspace** page on the website to accept or decline. The invitation expires in {P.INVITE_DAYS} days.")
         view = None
         if SITE():
             view = discord.ui.View()
             view.add_item(discord.ui.Button(label="Open website", style=discord.ButtonStyle.link, url=SITE()))
         ok, why = await dm_user(bot, inv["user_id"], embed=embed, view=view)
-        return "Invitation sent by DM." if ok else f"Could not DM them ({why}). They will see the invitation on the Partnership page."
-    raise ValueError("Unknown partnership job.")
+        return "Invitation sent by DM." if ok else f"Could not DM them ({why}). They will see the invitation on the Workspace page."
+    if t in ("partner_build_notify", "partner_build_decision"):
+        b = await asyncio.to_thread(lambda: s.builds.find_one({"_id": str(p.get("build_id", ""))}))
+        if b is None:
+            return "That build no longer exists."
+        if t == "partner_build_notify":
+            if b.get("status") != "awaiting_approval":
+                return "That build is no longer waiting."
+            return await notify_build_waiting(bot, b)
+        if b.get("status") not in ("approved", "rejected"):
+            return "That build was not answered yet."
+        return await finish_build_decision(bot, b)
+    raise ValueError("Unknown workspace job.")
 
 
 def register(bot):

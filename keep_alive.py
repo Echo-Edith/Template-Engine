@@ -2076,15 +2076,76 @@ def api_partner_ws(uid, ws_id):
     members = partners.list_members(PS, ws["_id"])
     projects = partners.list_projects(PS, ws["_id"], m)
     invites = partners.list_invites(PS, ws["_id"]) if owner else []
-    names = _names_fast([x["user_id"] for x in members] + [i["user_id"] for i in invites] + [a for p in projects for a in p.get("assignees", [])])
+    builds = partners.list_builds(PS, ws["_id"], m)
+    can_build, build_note, _w, _m = partners.build_access(PS, uid, ws["_id"])
+    names = _names_fast([x["user_id"] for x in members] + [i["user_id"] for i in invites] + [a for p in projects for a in p.get("assignees", [])]
+                        + [b["user_id"] for b in builds] + [b.get("decided_by", "") for b in builds if b.get("decided_by")])
     base.update({
         "members": [dict(partners.pub_member(x), name=names.get(x["user_id"], "")) for x in members],
         "invites": [dict(partners.pub_invite(i), name=names.get(i["user_id"], "")) for i in invites],
         "projects": [dict(partners.pub_project(p), assignee_names=[names.get(a, a) for a in p.get("assignees", [])]) for p in projects],
-        "can": {"owner": owner, "manage_projects": partners._can_manage(m), "all_projects": partners._can_see_all(m)},
+        "builds": [dict(partners.pub_build(b), name=names.get(b["user_id"], ""), decided_name=names.get(b.get("decided_by", ""), "")) for b in builds],
+        "settings": {"require_approval": partners.require_approval(ws)}, "build_note": build_note,
+        "can": {"owner": owner, "manage_projects": partners._can_manage(m), "all_projects": partners._can_see_all(m),
+                "approve_builds": partners.is_approver(m), "build": bool(can_build)},
         "project_statuses": list(partners.PROJECT_STATUSES), "perm_labels": partners.PERM_LABELS,
         "free_build": bool(owner or (m.get("perms") or {}).get("free_build"))})
     return jsonify(base)
+
+
+def _partner_build_submit(uid, ws, data):
+    """A build made from the Workspace tab: free, logged to the workspace, and held for approval when the owner asked for that."""
+    ok, why, _w, _m = partners.build_access(PS, uid, ws["_id"])
+    if not ok:
+        raise partners.PartnerError(why, 403)
+    target = str(data.get("target_server_id", "")).strip()
+    if target in get_blacklist()["guilds"]:
+        raise partners.PartnerError("This server is blocked from using Template Engine.", 403)
+    layout = data.get("layout")
+    is_premium = is_user_premium(uid)
+    build_mode = "add" if (is_premium and data.get("build_mode") == "add") else "rebuild"
+    ok, took = cooldown_take(uid)
+    if not ok:
+        cfg = get_submit_cooldown(is_premium)
+        return jsonify({"success": False, "retry_after": took,
+                        "error": f"You can submit {cfg['max']} design{'s' if cfg['max'] != 1 else ''} every {cfg['minutes']} minute{'s' if cfg['minutes'] != 1 else ''}. Try again in {_fmt_wait(took)}."}), 429
+    server_name = str(data.get("server_name") or "Custom Server")[:80]
+    prompt_text = str(data.get("prompt") or "No prompt description provided.")[:900]
+    blueprint = {"submitting_user_id": uid, "target_server_id": target, "server_name": server_name, "prompt": prompt_text,
+                 "is_premium": is_premium, "build_mode": build_mode, "layout": layout}
+    try:
+        doc = partners.create_build(PS, uid, ws["_id"], {
+            "target_server_id": target, "blueprint": blueprint, "server_name": server_name, "prompt": prompt_text, "build_mode": build_mode,
+            "categories": data.get("categories_count", 0), "channels": data.get("channels_count", 0), "roles": data.get("roles_count", 0)})
+    except Exception:
+        cooldown_refund(uid, took)
+        raise
+    waiting = doc["status"] == "awaiting_approval"
+    approval = "Waiting for approval" if waiting else ("Approved automatically (approver)" if doc.get("auto_approved") else "Not required")
+    embed = {
+        "title": "Workspace Build Submitted",
+        "description": ai_brain.log_description([
+            ("Workspace", ws.get("studio") or ws.get("name") or ws["_id"]),
+            ("User", f"<@{uid}>"), ("User ID", uid), ("Account Age", ai_brain.calculate_account_age(uid)),
+            ("Target Server ID", target), ("Categories", data.get("categories_count", 0)), ("Channels", data.get("channels_count", 0)),
+            ("Roles", data.get("roles_count", 0)), ("Build Mode", "Add to existing server" if build_mode == "add" else "Rebuild from scratch"),
+            ("Approval", approval), ("Prompt", prompt_text)]),
+        "color": 0xB4A7F5, "footer": {"text": brand.apply("Template Engine Infrastructure Log")},
+        "timestamp": ai_brain.datetime.now(ai_brain.timezone.utc).isoformat()}
+    channel_id = PREMIUM_DESIGN_CHANNEL_ID if is_premium else NON_PREMIUM_DESIGN_CHANNEL_ID
+    message_id, error = _post_design_log(channel_id, embed, dict(blueprint, workspace_id=ws["_id"], workspace_build_id=doc["_id"],
+                                                                  workspace_name=ws.get("studio") or ws.get("name") or ""))
+    if error or not message_id:
+        partners.fail_delivery(PS, doc["_id"], error or "The log message could not be sent.")
+        cooldown_refund(uid, took)
+        return jsonify({"success": False, "error": f"Your design was not sent. {error or 'Please try again later.'} Please try again later."}), 502
+    partners.attach_delivery(PS, doc["_id"], channel_id, message_id)
+    if waiting:
+        _partner_job("partner_build_notify", {"build_id": doc["_id"]}, uid)
+    if isinstance(layout, dict):
+        save_design(uid, "submitted", server_name, layout, {"build_mode": build_mode, "target_server_id": target, "workspace": ws["_id"]})
+    return jsonify({"success": True, "is_premium": is_premium, "build_id": message_id, "workspace_build_id": doc["_id"],
+                    "awaiting_approval": waiting, "message": "Waiting for approval." if waiting else "Design submitted successfully!"}), 200
 
 
 @app.route("/api/partner/ws/<ws_id>/<action>", methods=["POST"])
@@ -2102,8 +2163,24 @@ def api_partner_ws_action(uid, ws_id, action):
         return jsonify({"success": True})
     if acc["state"] != "ok":
         raise partners.PartnerError(partners.STATE_MESSAGES.get(partners.effective_status(ws)) or "This workspace is not active.", 403)
-    if action in ("invite", "revoke_invite", "remove_member", "set_perms") and not owner:
+    if action in ("invite", "revoke_invite", "remove_member", "set_perms", "settings") and not owner:
         raise partners.PartnerError("Only the workspace owner can do that.", 403)
+    if action == "settings":
+        on = partners.set_require_approval(PS, ws["_id"], bool(data.get("require_approval")), uid)
+        return jsonify({"success": True, "settings": {"require_approval": on}})
+    if action == "build":
+        return _partner_build_submit(uid, ws, data)
+    if action == "build_decide":
+        bid = str(data.get("id", ""))
+        b0 = PS.builds.find_one({"_id": bid, "ws": ws["_id"]}, {"blueprint": 0})
+        if b0 and b0.get("status") == "awaiting_approval" and not b0.get("message_id"):
+            raise partners.PartnerError("This build is still being sent to the bot. Try again in a moment.", 409)
+        b = partners.decide_build(PS, ws["_id"], bid, uid, bool(data.get("approve")), data.get("note", ""))
+        _partner_job("partner_build_decision", {"build_id": b["_id"]}, uid)      # builds it (or tells the person it was declined)
+        return jsonify({"success": True, "build": partners.pub_build(b)})
+    if action == "build_cancel":
+        b = partners.cancel_build(PS, ws["_id"], str(data.get("id", "")), uid)
+        return jsonify({"success": True, "build": partners.pub_build(b)})
     if action == "invite":
         inv = partners.invite_member(PS, ws["_id"], uid, data.get("user_id"), data.get("perms"))
         _partner_job("partner_invite_dm", {"invite_id": inv["_id"]}, uid)
@@ -2160,11 +2237,12 @@ def api_owner_partners(actor):
 @partner_owner_api
 def api_owner_partner_ws(actor, ws_id):
     d = partners.workspace_detail(PS, str(ws_id))
-    names = _names_fast([m["user_id"] for m in d["members"]] + [i["user_id"] for i in d["invites"]] + [d["ws"].get("owner_id")])
+    names = _names_fast([m["user_id"] for m in d["members"]] + [i["user_id"] for i in d["invites"]] + [d["ws"].get("owner_id")] + [b["user_id"] for b in d["builds"]])
     return jsonify({"success": True, "workspace": partners.pub_ws(d["ws"], owner_name=names.get(str(d["ws"].get("owner_id")), "")),
                     "members": [dict(partners.pub_member(m), name=names.get(m["user_id"], ""), status=m.get("status", "")) for m in d["members"]],
                     "invites": [dict(partners.pub_invite(i), name=names.get(i["user_id"], "")) for i in d["invites"]],
                     "projects": [partners.pub_project(p) for p in d["projects"]],
+                    "builds": [dict(partners.pub_build(b), name=names.get(b["user_id"], "")) for b in d["builds"]],
                     "applications": [partners.pub_app(a) for a in d["applications"]],
                     "log": [partners.pub_log(e) for e in d["log"]]})
 
@@ -4474,6 +4552,30 @@ def api_owner_tos_save():
     return jsonify(out)
 
 
+def _post_design_log(channel_id, embed_payload, attachment_data):
+    """Sends the log message (embed + blueprint.json) the bot builds from. Returns (message_id, error_text)."""
+    if not DISCORD_BOT_TOKEN:
+        return "", "The bot token is not configured on the server."
+    try:
+        url = f"https://discord.com/api/v10/channels/{channel_id}/messages"
+        headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
+        files = {
+            "payload_json": (None, json.dumps({"embeds": [embed_payload]}), "application/json"),
+            "files[0]": ("blueprint.json", json.dumps(attachment_data, indent=2).encode("utf-8"), "application/json")
+        }
+        res = requests.post(url, headers=headers, files=files, timeout=20)
+        if res.status_code in (200, 201):
+            try:
+                return str(res.json().get("id", "")), ""
+            except Exception:
+                return "", ""
+        print(f"[Discord API Log Drop] Status {res.status_code}: {res.text}")
+        return "", f"Discord rejected the submission (HTTP {res.status_code})."
+    except Exception as e:
+        print(f"[Discord Log Exception] {e}")
+        return "", "Could not reach Discord."
+
+
 @app.route("/api/submit-design", methods=["POST"])
 def submit_design_endpoint():
     user = session.get("user")
@@ -4544,39 +4646,8 @@ def submit_design_endpoint():
         "layout": layout
     }
 
-    json_bytes = json.dumps(attachment_data, indent=2).encode("utf-8")
-
-    delivered = False
-    build_id = ""
-    delivery_error = "The bot token is not configured on the server."
-
-    if DISCORD_BOT_TOKEN:
-        try:
-            url = f"https://discord.com/api/v10/channels/{target_channel_id}/messages"
-            headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
-
-            payload_json = {
-                "embeds": [embed_payload]
-            }
-
-            files = {
-                "payload_json": (None, json.dumps(payload_json), "application/json"),
-                "files[0]": ("blueprint.json", json_bytes, "application/json")
-            }
-
-            res = requests.post(url, headers=headers, files=files, timeout=20)
-            if res.status_code in (200, 201):
-                delivered = True
-                try:
-                    build_id = str(res.json().get("id", ""))
-                except Exception:
-                    build_id = ""
-            else:
-                delivery_error = f"Discord rejected the submission (HTTP {res.status_code})."
-                print(f"[Discord API Log Drop] Status {res.status_code}: {res.text}")
-        except Exception as e:
-            delivery_error = "Could not reach Discord."
-            print(f"[Discord Log Exception] {e}")
+    build_id, delivery_error = _post_design_log(target_channel_id, embed_payload, attachment_data)
+    delivered = bool(build_id) or not delivery_error
 
     if not delivered:
         cooldown_refund(user_id, took)  # a failed delivery doesn't use up one of their submissions

@@ -1,10 +1,11 @@
-"""Partnerships: studios apply, get their own workspace, invite employees and manage client projects.
+"""Workspaces: studios and teams apply, get their own workspace, invite employees and manage client projects.
 
 The database is the only source of truth. The website (keep_alive.py) and the bot (cogs/partner.py,
 cogs/features.py) both use these functions, so they always agree about who owns what, who is a member
 and what state a workspace is in. A Discord role is only a label that the bot keeps in sync with this data.
 """
 import re
+import json
 import time
 import uuid
 from datetime import datetime, timezone
@@ -28,9 +29,17 @@ MAX_PENDING_INVITES = 25
 MAX_PROJECTS = 200
 MAX_THREAD = 40
 
-OWNER_PERMS = {"all_projects": True, "manage_projects": True, "free_build": True}
-EMPLOYEE_PERMS = {"all_projects": False, "manage_projects": False, "free_build": True}
-PERM_LABELS = {"all_projects": "See every project", "manage_projects": "Create and edit projects", "free_build": "Free server building"}
+MAX_BUILD_BYTES = 500_000          # the biggest blueprint a workspace build may hold
+MAX_AWAITING = 30                  # builds waiting for approval, per workspace
+MAX_AWAITING_USER = 5              # builds waiting for approval, per person
+BUILD_STATUSES = ("awaiting_approval", "queued", "approved", "building", "done", "failed", "rejected", "cancelled")
+BUILD_LABELS = {"awaiting_approval": "Awaiting approval", "queued": "Queued", "approved": "Approved", "building": "Building",
+                "done": "Built", "failed": "Failed", "rejected": "Declined", "cancelled": "Cancelled"}
+
+OWNER_PERMS = {"all_projects": True, "manage_projects": True, "free_build": True, "approve_builds": True}
+EMPLOYEE_PERMS = {"all_projects": False, "manage_projects": False, "free_build": True, "approve_builds": False}
+PERM_LABELS = {"all_projects": "See every project", "manage_projects": "Create and edit projects", "free_build": "Build servers in the workspace",
+               "approve_builds": "Approve builds"}
 
 ID_RE = re.compile(r"^\d{17,20}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -53,19 +62,19 @@ class PartnerError(Exception):
 
 
 class Store:
-    def __init__(self, apps, workspaces, members, invites, projects, log, settings):
+    def __init__(self, apps, workspaces, members, invites, projects, log, settings, builds=None):
         self.apps, self.workspaces, self.members = apps, workspaces, members
-        self.invites, self.projects, self.logs, self.settings = invites, projects, log, settings
+        self.invites, self.projects, self.logs, self.settings, self.builds = invites, projects, log, settings, builds
 
     @property
     def ready(self):
-        return all(c is not None for c in (self.apps, self.workspaces, self.members, self.invites, self.projects, self.logs, self.settings))
+        return all(c is not None for c in (self.apps, self.workspaces, self.members, self.invites, self.projects, self.logs, self.settings, self.builds))
 
 
 def store_from(db):
     """Builds the store from a pymongo Database."""
     return Store(db["partner_applications"], db["partner_workspaces"], db["partner_members"], db["partner_invites"],
-                 db["partner_projects"], db["partner_log"], db["settings"])
+                 db["partner_projects"], db["partner_log"], db["settings"], db["partner_builds"])
 
 
 def ensure_indexes(S):
@@ -80,6 +89,8 @@ def ensure_indexes(S):
         S.projects.create_index([("ws", 1), ("updated_at", -1)])
         S.logs.create_index([("at", -1)])
         S.logs.create_index([("ws", 1), ("at", -1)])
+        S.builds.create_index([("ws", 1), ("created_at", -1)])
+        S.builds.create_index([("user_id", 1), ("status", 1)])
     except Exception as e:
         print(f"[Partner Index Error] {e}")
 
@@ -105,7 +116,7 @@ def clean(value, limit, multiline=False):
 
 def require(S):
     if S is None or not S.ready:
-        raise PartnerError("The partnership system needs the database, which is not connected right now.", 503)
+        raise PartnerError("The workspace system needs the database, which is not connected right now.", 503)
 
 
 def log(S, ws_id, actor, action, target="", detail=""):
@@ -334,7 +345,7 @@ STATE_MESSAGES = {
     "active": "",
     "suspended": "This workspace is suspended. Management and free server building are paused until an administrator reactivates it.",
     "closed": "This workspace is closed. Management and free server building are off. Your data is kept.",
-    "revoked": "Partnership access for this workspace was revoked by an administrator. Management and free server building are off.",
+    "revoked": "Access for this workspace was revoked by an administrator. Management and free server building are off.",
     "pending": "This workspace is not active yet.",
 }
 
@@ -412,7 +423,7 @@ def set_revoked(S, ws_id, revoked, actor, reason=""):
     if ws is None:
         raise PartnerError("That workspace does not exist.", 404)
     if bool(ws.get("revoked")) == bool(revoked):
-        raise PartnerError("Partnership access is already " + ("revoked." if revoked else "in place."), 409)
+        raise PartnerError("Workspace access is already " + ("revoked." if revoked else "in place."), 409)
     S.workspaces.update_one({"_id": ws["_id"]}, {"$set": {"revoked": bool(revoked), "updated_at": now()}})
     log(S, ws["_id"], actor, "revoke_access" if revoked else "restore_access", ws["owner_id"], reason)
     return S.workspaces.find_one({"_id": ws["_id"]})
@@ -651,6 +662,195 @@ def delete_project(S, ws_id, member, project_id):
 
 
 # ------------------------------------------------------------------ administrator views
+# ------------------------------------------------------------------ workspace builds
+# Servers built from a workspace are free, logged here, and (when the owner turns it on) held until an approver says yes.
+# The blueprint is kept in the database, so an approved build never depends on a Discord message still being there.
+def require_approval(ws):
+    return bool((ws.get("settings") or {}).get("require_approval"))
+
+
+def set_require_approval(S, ws_id, value, actor):
+    require(S)
+    res = S.workspaces.update_one({"_id": str(ws_id)}, {"$set": {"settings.require_approval": bool(value)}})
+    if res.matched_count == 0:
+        raise PartnerError("That workspace does not exist.", 404)
+    log(S, ws_id, actor, "set_require_approval", "", "on" if value else "off")
+    return bool(value)
+
+
+def is_approver(member):
+    return bool(member) and (member.get("role") == "owner" or bool((member.get("perms") or {}).get("approve_builds")))
+
+
+def build_access(S, user_id, ws_id):
+    """May this person build a server for this workspace right now? Returns (ok, reason, workspace, member)."""
+    acc = get_access(S, user_id, str(ws_id))
+    ws, m = acc["ws"], acc["member"]
+    if acc["state"] == "none":
+        return False, "You are not part of this workspace.", None, None
+    if acc["state"] != "ok":
+        return False, STATE_MESSAGES.get(effective_status(ws)) or "This workspace is not active.", ws, m
+    if m.get("role") != "owner" and not (m.get("perms") or {}).get("free_build"):
+        return False, "The workspace owner has not allowed you to build servers here.", ws, m
+    return True, "", ws, m
+
+
+def approver_ids(S, ws_id):
+    require(S)
+    ids = [m["user_id"] for m in S.members.find({"ws": str(ws_id), "status": "active"}) if is_approver(m)]
+    return ids[:10]
+
+
+def create_build(S, user_id, ws_id, data):
+    """Saves a build request. Returns the document; its status says whether it waits for approval."""
+    require(S)
+    uid = str(user_id)
+    ok, why, ws, m = build_access(S, uid, ws_id)
+    if not ok:
+        raise PartnerError(why, 403 if ws is not None else 404)
+    target = str((data or {}).get("target_server_id", "")).strip()
+    if not valid_id(target):
+        raise PartnerError("Enter the Server ID (a number with 17 to 20 digits) before submitting.")
+    blueprint = (data or {}).get("blueprint")
+    if not isinstance(blueprint, dict) or not isinstance(blueprint.get("layout"), dict):
+        raise PartnerError("There is no design to build.")
+    try:
+        size = len(json.dumps(blueprint))
+    except (TypeError, ValueError):
+        raise PartnerError("That design could not be read.")
+    if size > MAX_BUILD_BYTES:
+        raise PartnerError("That design is too big to send.", 413)
+    approver = is_approver(m)
+    needs = require_approval(ws) and not approver
+    if needs:
+        if S.builds.count_documents({"ws": ws["_id"], "status": "awaiting_approval"}) >= MAX_AWAITING:
+            raise PartnerError("Too many builds are waiting for approval in this workspace. Ask an approver to clear some.", 429)
+        if S.builds.count_documents({"ws": ws["_id"], "user_id": uid, "status": "awaiting_approval"}) >= MAX_AWAITING_USER:
+            raise PartnerError(f"You already have {MAX_AWAITING_USER} builds waiting for approval. Wait for an answer or cancel one.", 429)
+    doc = {"_id": uuid.uuid4().hex[:12], "ws": ws["_id"], "user_id": uid,
+           "server_name": clean(data.get("server_name") or "Custom Server", 80) or "Custom Server",
+           "target_server_id": target, "prompt": clean(data.get("prompt"), 300, multiline=True), "build_mode": str(data.get("build_mode") or "rebuild"),
+           "counts": {k: max(0, int(data.get(k) or 0)) for k in ("categories", "channels", "roles")},
+           "status": "awaiting_approval" if needs else "queued", "needs_approval": needs,
+           "auto_approved": bool(require_approval(ws) and approver), "created_at": now(), "blueprint": blueprint,
+           "channel_id": "", "message_id": "", "detail": ""}
+    S.builds.insert_one(doc)
+    log(S, ws["_id"], uid, "build_submitted", doc["_id"], f"{doc['server_name']} in {target}" + (" (waiting for approval)" if needs else ""))
+    return doc
+
+
+def attach_delivery(S, build_id, channel_id, message_id):
+    require(S)
+    S.builds.update_one({"_id": str(build_id)}, {"$set": {"channel_id": str(channel_id), "message_id": str(message_id)}})
+
+
+def fail_delivery(S, build_id, text):
+    """The log message never reached Discord, so nothing will ever read this request."""
+    require(S)
+    S.builds.update_one({"_id": str(build_id), "status": {"$in": ["awaiting_approval", "queued"]}},
+                        {"$set": {"status": "failed", "detail": clean(text, 200), "finished_at": now()}})
+
+
+def release_payload(doc):
+    """The blueprint the bot builds from, with the workspace named so the bot checks it again."""
+    return dict(doc.get("blueprint") or {}, workspace_id=doc["ws"], workspace_build_id=doc["_id"])
+
+
+def build_gate(S, build_id, submitting_user_id, target_server_id):
+    """The bot asks this before it builds anything that names a workspace build.
+    Returns (verdict, text, doc): 'run', 'hold' (waiting for approval) or 'reject'."""
+    require(S)
+    b = S.builds.find_one({"_id": str(build_id)})
+    if b is None:
+        return "reject", "This workspace build does not exist.", None
+    if str(submitting_user_id) != b["user_id"] or str(target_server_id).strip() != b["target_server_id"]:
+        return "reject", "This build does not match the request that was saved.", b
+    if b["status"] == "awaiting_approval":
+        return "hold", "Waiting for a workspace approver to approve this build.", b
+    if b["status"] not in ("queued", "approved"):
+        return "reject", f"This build is already {BUILD_LABELS.get(b['status'], b['status']).lower()}.", b
+    ok, why, _ws, _m = build_access(S, b["user_id"], b["ws"])
+    if not ok:                                                     # suspended, closed, revoked or the person lost the right while it waited
+        S.builds.update_one({"_id": b["_id"], "status": b["status"]}, {"$set": {"status": "rejected", "detail": clean(why, 200), "finished_at": now()}})
+        return "reject", why, b
+    res = S.builds.find_one_and_update({"_id": b["_id"], "status": b["status"]}, {"$set": {"status": "building", "started_at": now()}}, return_document=ReturnDocument.AFTER)
+    if res is None:
+        return "reject", "This build was already started.", b
+    return "run", "", res
+
+
+def decide_build(S, ws_id, build_id, actor, approve, note=""):
+    require(S)
+    acc = get_access(S, actor, str(ws_id))
+    if acc["state"] == "none":
+        raise PartnerError("You are not part of this workspace.", 404)
+    if acc["state"] != "ok":
+        raise PartnerError(STATE_MESSAGES.get(effective_status(acc["ws"])) or "This workspace is not active.", 403)
+    if not is_approver(acc["member"]):
+        raise PartnerError("Only the owner and people allowed to approve builds can do that.", 403)
+    status = "approved" if approve else "rejected"
+    b = S.builds.find_one_and_update({"_id": str(build_id), "ws": str(ws_id), "status": "awaiting_approval"},
+                                     {"$set": {"status": status, "decided_by": str(actor), "decided_at": now(), "note": clean(note, 200)}},
+                                     return_document=ReturnDocument.AFTER)
+    if b is None:
+        if S.builds.find_one({"_id": str(build_id), "ws": str(ws_id)}) is None:
+            raise PartnerError("That build does not exist.", 404)
+        raise PartnerError("That build was already answered or cancelled.", 409)
+    log(S, ws_id, actor, "build_approved" if approve else "build_declined", b["_id"], f"{b['server_name']} by {b['user_id']}" + (f": {clean(note, 120)}" if note else ""))
+    return b
+
+
+def cancel_build(S, ws_id, build_id, actor):
+    """The person who asked can take back a build that is still waiting."""
+    require(S)
+    acc = get_access(S, actor, str(ws_id))
+    if acc["state"] == "none":
+        raise PartnerError("You are not part of this workspace.", 404)
+    b = S.builds.find_one({"_id": str(build_id), "ws": str(ws_id)})
+    if b is None:
+        raise PartnerError("That build does not exist.", 404)
+    if b["user_id"] != str(actor) and not (acc["state"] == "ok" and is_approver(acc["member"])):
+        raise PartnerError("You can only cancel your own builds.", 403)
+    res = S.builds.find_one_and_update({"_id": b["_id"], "status": "awaiting_approval"}, {"$set": {"status": "cancelled", "decided_by": str(actor), "decided_at": now(), "finished_at": now()}},
+                                       return_document=ReturnDocument.AFTER)
+    if res is None:
+        raise PartnerError("Only a build that is still waiting can be cancelled.", 409)
+    log(S, ws_id, actor, "build_cancelled", b["_id"], b["server_name"])
+    return res
+
+
+def build_progress(S, build_id, stage, detail=""):
+    """Keeps the workspace's build log in step with what the bot reports. Never raises."""
+    try:
+        status = {"building": "building", "done": "done", "failed": "failed"}.get(stage)
+        if S is None or not S.ready or status is None:
+            return
+        fields = {"status": status, "detail": clean(detail, 200)}
+        if status != "building":
+            fields["finished_at"] = now()
+        S.builds.update_one({"_id": str(build_id), "status": {"$in": ["building", "approved", "queued"]}}, {"$set": fields})
+    except Exception as e:
+        print(f"[Partner Build Progress Error] {e}")
+
+
+def list_builds(S, ws_id, member, limit=60):
+    """Owners and approvers see every build of the workspace. Everyone else sees their own."""
+    require(S)
+    q = {"ws": str(ws_id)}
+    if not is_approver(member):
+        q["user_id"] = member["user_id"]
+    return list(S.builds.find(q, {"blueprint": 0}).sort("created_at", -1).limit(limit))
+
+
+def pub_build(b):
+    return {"id": b["_id"], "ws": b.get("ws", ""), "user_id": b.get("user_id", ""), "server_name": b.get("server_name", ""),
+            "target_server_id": b.get("target_server_id", ""), "prompt": b.get("prompt", ""), "build_mode": b.get("build_mode", ""),
+            "counts": b.get("counts") or {}, "status": b.get("status", ""), "label": BUILD_LABELS.get(b.get("status", ""), b.get("status", "")),
+            "needs_approval": bool(b.get("needs_approval")), "auto_approved": bool(b.get("auto_approved")), "created": iso(b.get("created_at")),
+            "decided_by": b.get("decided_by", ""), "decided": iso(b.get("decided_at")), "note": b.get("note", ""), "detail": b.get("detail", ""),
+            "finished": iso(b.get("finished_at"))}
+
+
 def overview(S):
     require(S)
     out = {"total": S.workspaces.count_documents({}), "pending_applications": S.apps.count_documents({"status": "pending"})}
@@ -684,6 +884,7 @@ def workspace_detail(S, ws_id):
             "members": list(S.members.find({"ws": ws["_id"]}).sort("added_at", 1)),
             "invites": list(S.invites.find({"ws": ws["_id"], "status": "pending"}).sort("created_at", -1)),
             "projects": list(S.projects.find({"ws": ws["_id"]}).sort("updated_at", -1).limit(MAX_PROJECTS)),
+            "builds": list(S.builds.find({"ws": ws["_id"]}, {"blueprint": 0}).sort("created_at", -1).limit(40)),
             "applications": list(S.apps.find({"user_id": ws["owner_id"]}).sort("created_at", -1).limit(10)),
             "log": list(S.logs.find({"ws": ws["_id"]}).sort("at", -1).limit(40))}
 
@@ -719,7 +920,8 @@ def pub_app(a):
 
 def pub_ws(w, **extra):
     return dict({"id": w["_id"], "name": w.get("name", ""), "owner_id": w.get("owner_id"), "status": w.get("status"), "revoked": bool(w.get("revoked")),
-                 "state": effective_status(w), "created": iso(w.get("created_at")), "status_reason": w.get("status_reason", "")}, **extra)
+                 "state": effective_status(w), "created": iso(w.get("created_at")), "status_reason": w.get("status_reason", ""),
+                 "require_approval": bool((w.get("settings") or {}).get("require_approval"))}, **extra)
 
 
 def pub_member(m):
