@@ -3547,9 +3547,9 @@ function wsBannerUpdate(pageId) {
     el.classList.toggle('show', on);
     if (!on) return;
     document.getElementById('ws-banner-name').textContent = WS_BUILD.name;
-    document.getElementById('ws-banner-text').textContent = WS_BUILD.approval
+    document.getElementById('ws-banner-text').textContent = (WS_BUILD.client ? 'For ' + WS_BUILD.client + '. ' : '') + (WS_BUILD.approval
         ? 'Free, and logged in this workspace. An approver has to approve it before the bot builds it.'
-        : 'Free, and logged in this workspace.';
+        : 'Free, and logged in this workspace.');
 }
 function wsLeaveBuild() {
     const back = WS_BUILD; WS_BUILD = null; wsBannerUpdate('');
@@ -4169,6 +4169,7 @@ async function handleSubmitDesign() {
 
     let succeeded = false;
     const ws = WS_BUILD;
+    if (ws && ws.client) payload.client = ws.client;
     try {
         const response = await fetch(ws ? '/api/partner/ws/' + encodeURIComponent(ws.id) + '/build' : '/api/submit-design', {
             method: 'POST',
@@ -4282,7 +4283,7 @@ async function ptApi(url, body) {
     if (!r.ok && !j.error) j.error = 'Error ' + r.status;
     return j;
 }
-const PT = {me: null, ws: null, wsId: '', tab: 'team'};
+const PT = {me: null, ws: null, wsId: '', tab: 'team', client: ''};
 const PT_PERM_ORDER = ['free_build', 'approve_builds', 'manage_projects', 'all_projects'];
 const PT_STATE_LABEL = {active: 'Active', suspended: 'Suspended', closed: 'Closed', revoked: 'Access revoked', pending: 'Pending', approved: 'Approved', denied: 'Declined'};
 function ptPill(st) { return '<span class="pt-pill ' + escapeHtml(st) + '">' + escapeHtml(PT_STATE_LABEL[st] || st) + '</span>'; }
@@ -4452,21 +4453,26 @@ function ptSecProjects(w, can) {
 }
 function ptNeedsApproval(w) { return !!(w.settings && w.settings.require_approval) && !(w.can && w.can.approve_builds); }
 function ptSecCreate(w, can) {
-    const on = !!(w.settings && w.settings.require_approval);
+    const on = !!(w.settings && w.settings.require_approval), needClient = !!(w.settings && w.settings.require_client);
     let h = '<div class="editor-card pt-card"><div class="label-heading">Create a server for this workspace</div>'
         + '<div class="ws-tagrow"><span class="ws-badge"><i class="fa-solid fa-people-roof"></i> <span>' + escapeHtml(w.workspace.name) + '</span></span></div>'
         + '<p class="pt-sub">Servers built here are free. Each one is logged in this workspace under your name, so the owner can see who built what. '
         + (ptNeedsApproval(w) ? 'The owner or an approver has to approve every build before the bot builds it.' : (on ? 'You can approve builds, so yours start right away.' : 'Builds start right away.')) + '</p>'
         + '<p class="pt-sub">Servers for yourself are built from the Home page, not from here.</p>';
     if (!can.build) h += '<div class="pt-notice warn">' + escapeHtml(w.build_note || 'You cannot build servers here.') + '</div>';
-    else h += '<div class="ws-start"><button class="btn-glass" onclick="ptStartBuild(\'generator\')"><i class="fa-solid fa-wand-magic-sparkles"></i> Describe it and let the AI build the layout</button>'
+    else h += '<label class="pt-field" style="margin-top:12px;">Client or project' + (needClient ? ' <span style="color:var(--accent-red);">*</span>' : ' (optional)')
+        + '<input class="form-control" id="ws-client" maxlength="80" autocomplete="off" placeholder="e.g. Nova Gaming" value="' + escapeHtml(PT.client || '') + '" oninput="PT.client = this.value"></label>'
+        + '<div class="ws-start"><button class="btn-glass" onclick="ptStartBuild(\'generator\')"><i class="fa-solid fa-wand-magic-sparkles"></i> Describe it and let the AI build the layout</button>'
         + '<button class="btn-glass btn-secondary-link" onclick="ptStartBuild(\'templates\')"><i class="fa-solid fa-table-cells-large"></i> Start from a template</button>'
         + '<button class="btn-glass btn-secondary-link" onclick="ptStartBuild(\'wizard\')"><i class="fa-solid fa-list-check"></i> Answer a few questions</button></div>';
     return h + '</div>';
 }
 function ptStartBuild(kind) {
     const w = PT.ws; if (!w || !(w.can && w.can.build)) return;
-    WS_BUILD = {id: PT.wsId, name: w.workspace.name, approval: ptNeedsApproval(w)};
+    const box = document.getElementById('ws-client'), client = (box ? box.value : PT.client || '').trim();
+    if (w.settings && w.settings.require_client && !client) { ptMsg('Say which client or project this build is for.', false); if (box) box.focus(); return; }
+    PT.client = client;
+    WS_BUILD = {id: PT.wsId, name: w.workspace.name, approval: ptNeedsApproval(w), client: client};
     if (kind === 'templates') openTemplates(); else if (kind === 'wizard') openWizard(); else navigateTo('page-generator');
 }
 function ptBuildRow(b, w, can) {
@@ -4483,7 +4489,7 @@ function ptBuildRow(b, w, can) {
     }
     return '<div class="pt-row"><div><b>' + escapeHtml(b.server_name) + '</b> <span class="pt-pill ' + escapeHtml(b.status) + '">' + escapeHtml(b.label) + '</span>'
         + '<small>' + who + escapeHtml(b.created) + ' &middot; server ' + escapeHtml(b.target_server_id) + '</small>'
-        + '<small>' + (c.categories || 0) + ' categories, ' + (c.channels || 0) + ' channels, ' + (c.roles || 0) + ' roles</small>'
+        + '<small>' + (b.client ? 'Client: ' + escapeHtml(b.client) + ' &middot; ' : '') + (c.categories || 0) + ' categories, ' + (c.channels || 0) + ' channels, ' + (c.roles || 0) + ' roles</small>'
         + (extra ? '<small>' + extra + '</small>' : '') + '</div>' + acts + '</div>';
 }
 function ptSecBuilds(w, can) {
@@ -4506,8 +4512,16 @@ function ptSecSettings(w, can) {
     const on = !!(w.settings && w.settings.require_approval);
     return '<div class="editor-card pt-card"><div class="label-heading">Settings</div>'
         + '<label class="pt-switch"><input type="checkbox" id="pt-set-approval"' + (on ? ' checked' : '') + ' onchange="ptSetApproval(this)"><span>Ask for permission before building</span></label>'
-        + '<p class="pt-sub" style="margin-top:8px;">When this is on, a build from an employee waits here until you or someone allowed to approve builds says yes. The bot still logs every build as usual. '
-        + 'Give people the <b>' + escapeHtml((w.perm_labels && w.perm_labels.approve_builds) || 'Approve builds') + '</b> permission on the Team tab to let them approve. Builds from you and from approvers start right away.</p></div>';
+        + '<p class="pt-sub" style="margin:8px 0 14px;">When this is on, a build from an employee waits here until you or someone allowed to approve builds says yes. The bot still logs every build as usual. '
+        + 'Give people the <b>' + escapeHtml((w.perm_labels && w.perm_labels.approve_builds) || 'Approve builds') + '</b> permission on the Team tab to let them approve. Builds from you and from approvers start right away.</p>'
+        + '<label class="pt-switch"><input type="checkbox" id="pt-set-client"' + (w.settings && w.settings.require_client ? ' checked' : '') + ' onchange="ptSetClient(this)"><span>Ask which client or project each build is for</span></label>'
+        + '<p class="pt-sub" style="margin-top:8px;">When this is on, nobody can start a build without naming the client or project. It shows in the build log, in the Discord log and in approval notices. When it is off, the field is still there but optional.</p></div>';
+}
+async function ptSetClient(box) {
+    box.disabled = true;
+    const j = await ptAct('settings', {require_client: box.checked}, null, box.checked ? 'Builds now need a client or project name.' : 'The client name is optional again.');
+    box.disabled = false;
+    if (j) { PT.ws.settings = j.settings; ptRenderWs(); } else box.checked = !box.checked;
 }
 async function ptSetApproval(box) {
     box.disabled = true;
@@ -4942,7 +4956,7 @@ async function ptoOpenWs(id, quiet) {
             + (m.role === 'owner' ? '' : '<button class="btn-glass btn-secondary-link own-small" onclick="ptoWsAction(\'' + escapeHtml(w.id) + '\', \'remove_member\', this, \'' + escapeHtml(m.user_id) + '\')">Remove</button>') + '</div>').join('')
         + (j.invites.length ? '<h4>Pending invitations (' + j.invites.length + ')</h4>' + j.invites.map(i => '<div class="own-list-item"><span>' + escapeHtml(i.name || i.user_id) + ' <small>' + escapeHtml(i.user_id) + ' &middot; expires ' + escapeHtml(i.expires) + '</small></span></div>').join('') : '')
         + '<h4>Projects (' + j.projects.length + ')</h4>' + (j.projects.length ? j.projects.slice(0, 20).map(p => '<div class="own-list-item"><span>' + escapeHtml(p.name) + ' <small>' + escapeHtml(p.status) + (p.client ? ' &middot; ' + escapeHtml(p.client) : '') + '</small></span></div>').join('') : '<p>None.</p>')
-        + '<h4>Builds (' + (j.builds || []).length + ')</h4>' + ((j.builds || []).length ? j.builds.slice(0, 30).map(b => '<div class="own-list-item"><span><b>' + escapeHtml(b.server_name) + '</b> <span class="pt-pill ' + escapeHtml(b.status) + '">' + escapeHtml(b.label) + '</span><br><small>By ' + escapeHtml(b.name || b.user_id) + ' &middot; ' + escapeHtml(b.created) + ' &middot; server ' + escapeHtml(b.target_server_id) + (b.detail ? ' &middot; ' + escapeHtml(b.detail) : '') + '</small></span></div>').join('') : '<p>Nothing was built from this workspace yet.</p>')
+        + '<h4>Builds (' + (j.builds || []).length + ')</h4>' + ((j.builds || []).length ? j.builds.slice(0, 30).map(b => '<div class="own-list-item"><span><b>' + escapeHtml(b.server_name) + '</b> <span class="pt-pill ' + escapeHtml(b.status) + '">' + escapeHtml(b.label) + '</span><br><small>By ' + escapeHtml(b.name || b.user_id) + (b.client ? ' &middot; client ' + escapeHtml(b.client) : '') + ' &middot; ' + escapeHtml(b.created) + ' &middot; server ' + escapeHtml(b.target_server_id) + (b.detail ? ' &middot; ' + escapeHtml(b.detail) : '') + '</small></span></div>').join('') : '<p>Nothing was built from this workspace yet.</p>')
         + '<h4>Application history</h4>' + (j.applications.length ? j.applications.map(a => '<div class="own-list-item"><span>' + escapeHtml(a.studio) + ' ' + ptoPill(a.status) + ' <small>' + escapeHtml(a.created) + '</small></span></div>').join('') : '<p>None.</p>')
         + '<h4>Activity</h4>' + ptoLogHtml(j.log) + '</div>';
     if (!quiet) box.scrollIntoView({block: 'nearest'});

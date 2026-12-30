@@ -210,6 +210,8 @@ async def notify_build_waiting(bot, b: dict) -> str:
     e = discord.Embed(title="A build is waiting for approval", color=0xB4A7F5,
                       description=f"<@{b['user_id']}> wants to build **{_cut(b.get('server_name'), 80)}** from the **{_cut(ws.get('name') if ws else 'your workspace', 60)}** workspace.")
     e.add_field(name="Target server", value=f"`{b.get('target_server_id', '')}`", inline=True)
+    if b.get("client"):
+        e.add_field(name="Client", value=_cut(b["client"], 80), inline=True)
     c = b.get("counts") or {}
     e.add_field(name="Design", value=f"{c.get('categories', 0)} categories, {c.get('channels', 0)} channels, {c.get('roles', 0)} roles", inline=True)
     if b.get("prompt"):

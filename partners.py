@@ -678,6 +678,19 @@ def set_require_approval(S, ws_id, value, actor):
     return bool(value)
 
 
+def require_client(ws):
+    return bool((ws.get("settings") or {}).get("require_client"))
+
+
+def set_require_client(S, ws_id, value, actor):
+    require(S)
+    res = S.workspaces.update_one({"_id": str(ws_id)}, {"$set": {"settings.require_client": bool(value)}})
+    if res.matched_count == 0:
+        raise PartnerError("That workspace does not exist.", 404)
+    log(S, ws_id, actor, "set_require_client", "", "on" if value else "off")
+    return bool(value)
+
+
 def is_approver(member):
     return bool(member) and (member.get("role") == "owner" or bool((member.get("perms") or {}).get("approve_builds")))
 
@@ -720,6 +733,9 @@ def create_build(S, user_id, ws_id, data):
         raise PartnerError("That design could not be read.")
     if size > MAX_BUILD_BYTES:
         raise PartnerError("That design is too big to send.", 413)
+    client = clean((data or {}).get("client"), 80)
+    if require_client(ws) and not client:
+        raise PartnerError("Say which client or project this build is for.")
     approver = is_approver(m)
     needs = require_approval(ws) and not approver
     if needs:
@@ -729,13 +745,13 @@ def create_build(S, user_id, ws_id, data):
             raise PartnerError(f"You already have {MAX_AWAITING_USER} builds waiting for approval. Wait for an answer or cancel one.", 429)
     doc = {"_id": uuid.uuid4().hex[:12], "ws": ws["_id"], "user_id": uid,
            "server_name": clean(data.get("server_name") or "Custom Server", 80) or "Custom Server",
-           "target_server_id": target, "prompt": clean(data.get("prompt"), 300, multiline=True), "build_mode": str(data.get("build_mode") or "rebuild"),
+           "target_server_id": target, "client": client, "prompt": clean(data.get("prompt"), 300, multiline=True), "build_mode": str(data.get("build_mode") or "rebuild"),
            "counts": {k: max(0, int(data.get(k) or 0)) for k in ("categories", "channels", "roles")},
            "status": "awaiting_approval" if needs else "queued", "needs_approval": needs,
            "auto_approved": bool(require_approval(ws) and approver), "created_at": now(), "blueprint": blueprint,
            "channel_id": "", "message_id": "", "detail": ""}
     S.builds.insert_one(doc)
-    log(S, ws["_id"], uid, "build_submitted", doc["_id"], f"{doc['server_name']} in {target}" + (" (waiting for approval)" if needs else ""))
+    log(S, ws["_id"], uid, "build_submitted", doc["_id"], f"{doc['server_name']} in {target}" + (f" for {client}" if client else "") + (" (waiting for approval)" if needs else ""))
     return doc
 
 
@@ -844,7 +860,7 @@ def list_builds(S, ws_id, member, limit=60):
 
 def pub_build(b):
     return {"id": b["_id"], "ws": b.get("ws", ""), "user_id": b.get("user_id", ""), "server_name": b.get("server_name", ""),
-            "target_server_id": b.get("target_server_id", ""), "prompt": b.get("prompt", ""), "build_mode": b.get("build_mode", ""),
+            "target_server_id": b.get("target_server_id", ""), "client": b.get("client", ""), "prompt": b.get("prompt", ""), "build_mode": b.get("build_mode", ""),
             "counts": b.get("counts") or {}, "status": b.get("status", ""), "label": BUILD_LABELS.get(b.get("status", ""), b.get("status", "")),
             "needs_approval": bool(b.get("needs_approval")), "auto_approved": bool(b.get("auto_approved")), "created": iso(b.get("created_at")),
             "decided_by": b.get("decided_by", ""), "decided": iso(b.get("decided_at")), "note": b.get("note", ""), "detail": b.get("detail", ""),
@@ -921,7 +937,8 @@ def pub_app(a):
 def pub_ws(w, **extra):
     return dict({"id": w["_id"], "name": w.get("name", ""), "owner_id": w.get("owner_id"), "status": w.get("status"), "revoked": bool(w.get("revoked")),
                  "state": effective_status(w), "created": iso(w.get("created_at")), "status_reason": w.get("status_reason", ""),
-                 "require_approval": bool((w.get("settings") or {}).get("require_approval"))}, **extra)
+                 "require_approval": bool((w.get("settings") or {}).get("require_approval")),
+                 "require_client": bool((w.get("settings") or {}).get("require_client"))}, **extra)
 
 
 def pub_member(m):

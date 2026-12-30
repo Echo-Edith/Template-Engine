@@ -2085,7 +2085,7 @@ def api_partner_ws(uid, ws_id):
         "invites": [dict(partners.pub_invite(i), name=names.get(i["user_id"], "")) for i in invites],
         "projects": [dict(partners.pub_project(p), assignee_names=[names.get(a, a) for a in p.get("assignees", [])]) for p in projects],
         "builds": [dict(partners.pub_build(b), name=names.get(b["user_id"], ""), decided_name=names.get(b.get("decided_by", ""), "")) for b in builds],
-        "settings": {"require_approval": partners.require_approval(ws)}, "build_note": build_note,
+        "settings": {"require_approval": partners.require_approval(ws), "require_client": partners.require_client(ws)}, "build_note": build_note,
         "can": {"owner": owner, "manage_projects": partners._can_manage(m), "all_projects": partners._can_see_all(m),
                 "approve_builds": partners.is_approver(m), "build": bool(can_build)},
         "project_statuses": list(partners.PROJECT_STATUSES), "perm_labels": partners.PERM_LABELS,
@@ -2115,7 +2115,7 @@ def _partner_build_submit(uid, ws, data):
                  "is_premium": is_premium, "build_mode": build_mode, "layout": layout}
     try:
         doc = partners.create_build(PS, uid, ws["_id"], {
-            "target_server_id": target, "blueprint": blueprint, "server_name": server_name, "prompt": prompt_text, "build_mode": build_mode,
+            "target_server_id": target, "blueprint": blueprint, "server_name": server_name, "prompt": prompt_text, "build_mode": build_mode, "client": data.get("client"),
             "categories": data.get("categories_count", 0), "channels": data.get("channels_count", 0), "roles": data.get("roles_count", 0)})
     except Exception:
         cooldown_refund(uid, took)
@@ -2129,7 +2129,7 @@ def _partner_build_submit(uid, ws, data):
             ("User", f"<@{uid}>"), ("User ID", uid), ("Account Age", ai_brain.calculate_account_age(uid)),
             ("Target Server ID", target), ("Categories", data.get("categories_count", 0)), ("Channels", data.get("channels_count", 0)),
             ("Roles", data.get("roles_count", 0)), ("Build Mode", "Add to existing server" if build_mode == "add" else "Rebuild from scratch"),
-            ("Approval", approval), ("Prompt", prompt_text)]),
+            ("Approval", approval)] + ([("Client", doc["client"])] if doc.get("client") else []) + [("Prompt", prompt_text)]),
         "color": 0xB4A7F5, "footer": {"text": brand.apply("Template Engine Infrastructure Log")},
         "timestamp": ai_brain.datetime.now(ai_brain.timezone.utc).isoformat()}
     channel_id = PREMIUM_DESIGN_CHANNEL_ID if is_premium else NON_PREMIUM_DESIGN_CHANNEL_ID
@@ -2166,8 +2166,12 @@ def api_partner_ws_action(uid, ws_id, action):
     if action in ("invite", "revoke_invite", "remove_member", "set_perms", "settings") and not owner:
         raise partners.PartnerError("Only the workspace owner can do that.", 403)
     if action == "settings":
-        on = partners.set_require_approval(PS, ws["_id"], bool(data.get("require_approval")), uid)
-        return jsonify({"success": True, "settings": {"require_approval": on}})
+        if "require_approval" in data:                                    # only the switches that were sent are changed
+            partners.set_require_approval(PS, ws["_id"], bool(data.get("require_approval")), uid)
+        if "require_client" in data:
+            partners.set_require_client(PS, ws["_id"], bool(data.get("require_client")), uid)
+        fresh = PS.workspaces.find_one({"_id": ws["_id"]}) or ws
+        return jsonify({"success": True, "settings": {"require_approval": partners.require_approval(fresh), "require_client": partners.require_client(fresh)}})
     if action == "build":
         return _partner_build_submit(uid, ws, data)
     if action == "build_decide":
