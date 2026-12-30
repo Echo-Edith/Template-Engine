@@ -2068,7 +2068,7 @@ def api_partner_ws(uid, ws_id):
         return jsonify({"success": False, "error": "That workspace does not exist or you are not part of it."}), 404
     ws, m = acc["ws"], acc["member"]
     st = partners.effective_status(ws)
-    base = {"success": True, "workspace": partners.pub_ws(ws), "role": m.get("role"), "perms": m.get("perms") or {},
+    base = {"success": True, "you": uid, "workspace": partners.pub_ws(ws), "role": m.get("role"), "perms": m.get("perms") or {},
             "state": st, "message": partners.STATE_MESSAGES.get(st, "")}
     if acc["state"] != "ok":
         return jsonify(base)                                 # a suspended or closed workspace shows its status and nothing else

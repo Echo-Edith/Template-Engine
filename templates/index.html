@@ -1091,6 +1091,11 @@ body.tos-locked { overflow: hidden; }
 <div id="panel-wrapper" class="glass-panel {% if themed %}gold-theme{% endif %}">
 
 <!-- PAGE 1: LANDING & AUTH -->
+<div id="ws-build-banner" class="ws-banner" role="status">
+<span class="ws-badge"><i class="fa-solid fa-people-roof"></i> <span id="ws-banner-name"></span></span>
+<span class="ws-banner-text" id="ws-banner-text"></span>
+<button type="button" class="btn-glass btn-secondary-link" onclick="wsLeaveBuild()"><i class="fa-solid fa-xmark"></i> Exit</button>
+</div>
 <div id="page-landing" class="page active">
 <div class="brand-header">
 <h1>Template Engine</h1>
@@ -1161,7 +1166,7 @@ body.tos-locked { overflow: hidden; }
 </div>
 <button class="btn-glass" style="margin-bottom:14px;" onclick="openWizard()"><i class="fa-solid fa-wand-magic-sparkles"></i> Not sure? Answer 5 questions and build one</button>
 <div id="template-grid" class="card-grid"></div>
-<button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> Back</button>
+<button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navHome()"><i class="fa-solid fa-arrow-left"></i> Back</button>
 </div>
 
 <div id="page-wizard" class="page">
@@ -1275,6 +1280,25 @@ body.tos-locked { overflow: hidden; }
 .pt-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
 .pt-chip { padding:2px 9px; border-radius:99px; font-size:0.7rem; background: var(--accent-soft); color: var(--text-title); }
 .pt-two { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+.ws-badge { display:inline-flex; align-items:center; gap:4px; background:#b9a2f0; color:#150f2b; font-family: var(--font, var(--mono, inherit)); font-weight:700; font-size:0.68rem; letter-spacing:0.04em; text-transform:uppercase; padding:3px 9px; border-radius:999px; max-width:100%; min-width:0; }
+.ws-badge > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.ws-tagrow { margin:6px 0 10px; display:flex; min-width:0; }
+.ws-start { display:grid; gap:8px; margin-top:12px; }
+.ws-start button { width:100%; justify-content:flex-start; text-align:left; }
+.ws-banner { display:none; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 14px; padding:10px 12px; border-radius:14px; border:1px solid rgba(185,162,240,0.45); background: rgba(185,162,240,0.08); text-align:left; font-size:0.82rem; line-height:1.45; }
+.ws-banner.show { display:flex; }
+.ws-banner .ws-banner-text { flex:1 1 180px; min-width:0; color: var(--text-sub); }
+.ws-banner button { flex:0 0 auto; width:auto; padding:6px 12px; font-size:0.78rem; }
+.pt-pill.awaiting_approval { background: rgba(227,179,65,0.16); color:#e3b341; }
+.pt-pill.done { background: rgba(80,200,120,0.16); color: var(--accent-green); }
+.pt-pill.failed, .pt-pill.rejected { background: rgba(240,90,90,0.16); color: var(--accent-red); }
+.pt-pill.cancelled, .pt-pill.queued { background: rgba(255,255,255,0.08); color: var(--text-sub); }
+.pt-pill.building { background: rgba(185,162,240,0.18); color:#b9a2f0; }
+.pt-row > .pt-btns { display:flex; gap:8px; flex:0 0 auto; }
+.pt-btns > button { width:auto; padding:8px 12px; }
+.pt-switch { display:flex; gap:10px; align-items:flex-start; cursor:pointer; font-size:0.9rem; font-weight:600; }
+.pt-switch input { margin-top:3px; flex:0 0 auto; }
+@media (max-width: 520px) { .pt-btns { width:100%; } .pt-btns > button { flex:1 1 0; } }
 @media (max-width: 520px) { .pt-two { grid-template-columns: 1fr; } .pt-row { flex-wrap:wrap; } .pt-row > button { width:100%; } }
 </style>
 <div class="brand-header"><h1>Workspace</h1><p>A shared space for studios and teams. Anyone can apply. Servers built from a workspace cost no points, and every build is logged.</p></div>
@@ -1955,7 +1979,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <i class="fa-solid fa-wand-magic-sparkles"></i> <span>Generate Server Layout</span>
 </button>
 <div class="page-nav">
-<button class="btn-glass btn-secondary" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> <span>Previous</span></button>
+<button class="btn-glass btn-secondary" onclick="navHome()"><i class="fa-solid fa-arrow-left"></i> <span>Previous</span></button>
 <button class="btn-glass" onclick="goNextFromGenerator()"><span>Next</span> <i class="fa-solid fa-arrow-right"></i></button>
 </div>
 </div>
@@ -2598,18 +2622,20 @@ async function clearBlocked() {
 // ---------- build progress ----------
 let buildPollTimer = null;
 
-function renderBuildProgress(st, isPremium) {
-    const order = ['sent', 'received', 'waiting_payment', 'building', 'done'];
-    const needsPayment = !isPremium && !FREE_MODE;
+function renderBuildProgress(st, isPremium, ws) {
+    const order = ['sent', 'received', 'waiting_approval', 'waiting_payment', 'building', 'done'];
+    const needsPayment = !ws && !isPremium && !FREE_MODE;
     const steps = [
         ['sent', 'Design sent'],
         ['received', 'Bot received it'],
+        ...(ws && ws.approval ? [['waiting_approval', 'Approval (an approver in your workspace)']] : []),
         ...(needsPayment ? [['waiting_payment', 'Payment (check your Discord DMs)']] : []),
         ['building', 'Building your server'],
         ['done', 'Done'],
     ];
     const failed = st.stage === 'failed';
-    const idx = failed ? order.indexOf('building') : Math.max(0, order.indexOf(st.stage));
+    const declined = failed && ws && ws.approval && /declined/i.test(st.detail || '');
+    const idx = declined ? order.indexOf('waiting_approval') : (failed ? order.indexOf('building') : Math.max(0, order.indexOf(st.stage)));
     const html = steps.map(([key, label]) => {
         const pos = order.indexOf(key);
         let cls = '', icon = 'fa-regular fa-circle';
@@ -2625,23 +2651,27 @@ function renderBuildProgress(st, isPremium) {
     document.getElementById('build-detail').textContent = (st.detail || '') + countText;
 }
 
-function startBuildProgress(buildId, isPremium) {
+function startBuildProgress(buildId, isPremium, ws) {
     const card = document.getElementById('build-progress-card');
     if (buildPollTimer) { clearInterval(buildPollTimer); buildPollTimer = null; }
     if (!buildId) { card.style.display = 'none'; return; }
     card.style.display = 'block';
-    renderBuildProgress({ stage: 'sent', detail: 'Waiting for the bot...', done: 0, total: 0 }, isPremium);
+    renderBuildProgress({ stage: 'sent', detail: 'Waiting for the bot...', done: 0, total: 0 }, isPremium, ws);
     const startedAt = Date.now();
+    let lastStage = '', skip = 0;
     const poll = async () => {
+        if (lastStage === 'waiting_approval' && (skip = (skip + 1) % 5) !== 0) return;   // an approval can take hours, so ask less often while it waits
         try {
             const res = await fetch('/api/build-status/' + encodeURIComponent(buildId));
             const st = await res.json();
             if (res.ok && st.success) {
-                renderBuildProgress(st, isPremium);
+                lastStage = st.stage;
+                renderBuildProgress(st, isPremium, ws);
                 if (st.stage === 'done' || st.stage === 'failed') { clearInterval(buildPollTimer); buildPollTimer = null; refreshUsage(); }
             }
         } catch (e) { /* try again on the next tick */ }
-        if (Date.now() - startedAt > 20 * 60 * 1000 && buildPollTimer) { clearInterval(buildPollTimer); buildPollTimer = null; }
+        const cap = lastStage === 'waiting_approval' ? 6 * 3600 * 1000 : 20 * 60 * 1000;
+        if (Date.now() - startedAt > cap && buildPollTimer) { clearInterval(buildPollTimer); buildPollTimer = null; }
     };
     buildPollTimer = setInterval(poll, 3000);
     poll();
@@ -3508,13 +3538,34 @@ window.addEventListener('load', wnInit);
         return res;
     };
 })();
+// ---------- Workspace builds: the same generator, used for a workspace ----------
+let WS_BUILD = null;   // {id, name, approval} while the generator is being used for a workspace
+const WS_FLOW_PAGES = ['page-templates', 'page-wizard', 'page-generator', 'page-layout', 'page-permissions', 'page-roles-editor', 'page-final'];
+function wsBannerUpdate(pageId) {
+    const el = document.getElementById('ws-build-banner'); if (!el) return;
+    const on = !!WS_BUILD && WS_FLOW_PAGES.includes(pageId);
+    el.classList.toggle('show', on);
+    if (!on) return;
+    document.getElementById('ws-banner-name').textContent = WS_BUILD.name;
+    document.getElementById('ws-banner-text').textContent = WS_BUILD.approval
+        ? 'Free, and logged in this workspace. An approver has to approve it before the bot builds it.'
+        : 'Free, and logged in this workspace.';
+}
+function wsLeaveBuild() {
+    const back = WS_BUILD; WS_BUILD = null; wsBannerUpdate('');
+    if (back) { navigateTo('page-partner'); ptOpenWs(back.id, 'create'); } else navigateTo('page-landing');
+}
+function navHome() { if (WS_BUILD) wsLeaveBuild(); else navigateTo('page-landing'); }
+
 function navigateTo(pageId) {
+    if (WS_BUILD && !WS_FLOW_PAGES.includes(pageId)) WS_BUILD = null;   // leaving the generator ends workspace mode
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     const targetPage = document.getElementById(pageId);
     if (targetPage) {
         targetPage.classList.add('active');
     }
     document.body.dataset.page = pageId;
+    wsBannerUpdate(pageId);
     document.querySelectorAll('#shell-nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === pageId));
     const panelWrapper = document.getElementById('panel-wrapper');
     if (['page-layout', 'page-permissions', 'page-roles-editor'].includes(pageId)) {
@@ -4074,7 +4125,9 @@ function confirmServerIdModal() {
 }
 
 function continueSubmit() {
-    if (!IS_TE_PREMIUM) {
+    if (WS_BUILD) {                       // a workspace build is free, so there is no payment notice
+        handleSubmitDesign();
+    } else if (!IS_TE_PREMIUM) {
         document.getElementById('payment-notice-modal').style.display = 'flex';
     } else {
         handleSubmitDesign();
@@ -4115,8 +4168,9 @@ async function handleSubmitDesign() {
     };
 
     let succeeded = false;
+    const ws = WS_BUILD;
     try {
-        const response = await fetch('/api/submit-design', {
+        const response = await fetch(ws ? '/api/partner/ws/' + encodeURIComponent(ws.id) + '/build' : '/api/submit-design', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
@@ -4126,10 +4180,15 @@ async function handleSubmitDesign() {
 
         if (response.ok && resData.success) {
             succeeded = true;
-            startBuildProgress(resData.build_id, resData.is_premium);
+            startBuildProgress(resData.build_id, resData.is_premium, ws ? {approval: !!resData.awaiting_approval} : null);
             const heading = document.getElementById('final-title-heading');
             const desc = document.getElementById('final-desc-text');
-            if (resData.is_premium) {
+            if (ws) {
+                if (heading) heading.innerText = resData.awaiting_approval ? "Waiting for approval" : "Sent to " + ws.name;
+                if (desc) desc.innerText = resData.awaiting_approval
+                    ? "An approver in " + ws.name + " has to approve this build. It starts by itself once they do, and you get a Discord DM."
+                    : "Your blueprint was sent to the bot. It is free, and it is logged in " + ws.name + ".";
+            } else if (resData.is_premium) {
                 if (heading) heading.innerText = "TE Premium Design Dispatched!";
                 if (desc) desc.innerText = "Your layout blueprint has been sent directly to the bot for auto-deployment!";
             } else {
@@ -4223,8 +4282,8 @@ async function ptApi(url, body) {
     if (!r.ok && !j.error) j.error = 'Error ' + r.status;
     return j;
 }
-const PT = {me: null, ws: null, wsId: ''};
-const PT_PERM_ORDER = ['free_build', 'manage_projects', 'all_projects'];
+const PT = {me: null, ws: null, wsId: '', tab: 'team'};
+const PT_PERM_ORDER = ['free_build', 'approve_builds', 'manage_projects', 'all_projects'];
 const PT_STATE_LABEL = {active: 'Active', suspended: 'Suspended', closed: 'Closed', revoked: 'Access revoked', pending: 'Pending', approved: 'Approved', denied: 'Declined'};
 function ptPill(st) { return '<span class="pt-pill ' + escapeHtml(st) + '">' + escapeHtml(PT_STATE_LABEL[st] || st) + '</span>'; }
 function ptV(id) { const e = document.getElementById(id); return e ? e.value : ''; }
@@ -4318,15 +4377,25 @@ async function ptInvite(id, accept, btn) {
     if (!j.success) { ptMsg(j.error || 'Could not answer the invitation.', false); ptLoad(); return; }
     ptMsg(accept ? 'You joined ' + j.workspace + '.' : 'Invitation declined.', true); ptLoad();
 }
-async function ptOpenWs(id) { PT.wsId = id; await ptLoadWs(id); window.scrollTo(0, 0); }
+async function ptOpenWs(id, tab) { PT.wsId = id; PT.tab = tab || 'team'; await ptLoadWs(id); window.scrollTo(0, 0); }
 async function ptLoadWs(id) {
     const j = await ptApi('/api/partner/ws/' + encodeURIComponent(id));
     if (!j.success) { ptMsg(j.error || 'Could not open the workspace.', false); PT.wsId = ''; ptRender(); return; }
     PT.ws = j; ptRenderWs();
 }
 function ptBack() { PT.wsId = ''; PT.ws = null; ptLoad(); }
+function ptTabs(w, can) {
+    const waiting = (w.builds || []).filter(b => b.status === 'awaiting_approval').length;
+    const tabs = [['team', 'Team', 'fa-user-group'], ['projects', 'Projects', 'fa-list-check'], ['create', 'Create server', 'fa-hammer'],
+        ['builds', 'Builds' + (can.approve_builds && waiting ? ' (' + waiting + ')' : ''), 'fa-clipboard-list']];
+    if (can.owner) tabs.push(['settings', 'Settings', 'fa-sliders']);
+    return '<div class="own-tabs" role="tablist" style="margin-top:12px;">' + tabs.map(t => '<button type="button" role="tab" class="btn-glass btn-secondary-link' + (PT.tab === t[0] ? ' on' : '')
+        + '" aria-selected="' + (PT.tab === t[0]) + '" onclick="ptTab(\'' + t[0] + '\')"><i class="fa-solid ' + t[2] + '"></i> ' + escapeHtml(t[1]) + '</button>').join('') + '</div>';
+}
+function ptTab(name) { PT.tab = name; ptRenderWs(); }
 function ptRenderWs() {
     const w = PT.ws, can = w.can || {}, root = document.getElementById('pt-root');
+    if (PT.tab === 'settings' && !can.owner) PT.tab = 'team';
     let h = '<button class="btn-glass btn-secondary-link" onclick="ptBack()"><i class="fa-solid fa-arrow-left"></i> All workspaces</button>'
         + '<div class="editor-card pt-card" style="margin-top:12px;"><h2>' + escapeHtml(w.workspace.name) + ' ' + ptPill(w.state) + '</h2>'
         + '<p class="pt-sub">' + (w.role === 'owner' ? 'You own this workspace.' : 'You are an employee in this workspace.') + '</p>';
@@ -4335,9 +4404,14 @@ function ptRenderWs() {
         if (w.role !== 'owner') h += '<div class="pt-actions"><button class="btn-glass btn-secondary-link" onclick="ptLeave(this)"><i class="fa-solid fa-right-from-bracket"></i> Leave workspace</button></div>';
         root.innerHTML = h + '</div>'; return;
     }
-    h += '<div class="pt-notice">' + (w.free_build ? '<i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> Free server building is on for you in this workspace.'
-        : '<i class="fa-solid fa-circle-info"></i> Free server building is off for your account. Ask the workspace owner to turn it on.') + '</div></div>';
-    // team
+    h += '<div class="pt-notice">' + (can.build ? '<i class="fa-solid fa-circle-check" style="color:var(--accent-green);"></i> You can build servers for this workspace. They are free and logged here.'
+        : '<i class="fa-solid fa-circle-info"></i> Building servers is off for your account. Ask the workspace owner to turn it on.') + '</div></div>';
+    h += ptTabs(w, can);
+    h += ({team: ptSecTeam, projects: ptSecProjects, create: ptSecCreate, builds: ptSecBuilds, settings: ptSecSettings}[PT.tab] || ptSecTeam)(w, can);
+    root.innerHTML = h;
+}
+function ptSecTeam(w, can) {
+    let h = '';
     h += '<div class="editor-card pt-card"><div class="label-heading">Team</div>' + w.members.map(m => {
         const you = m.role === 'owner', perms = m.perms || {};
         let row = '<div class="pt-row"><div><b>' + escapeHtml(m.name || m.user_id) + '</b> ' + (you ? '<span class="pt-pill active">Owner</span>' : '<span class="pt-pill">Employee</span>') + '<small>' + escapeHtml(m.user_id) + ' &middot; joined ' + escapeHtml(m.added) + '</small>';
@@ -4362,7 +4436,10 @@ function ptRenderWs() {
         h += '<div class="pt-actions"><button class="btn-glass btn-secondary-link" onclick="ptLeave(this)"><i class="fa-solid fa-right-from-bracket"></i> Leave workspace</button></div>';
     }
     h += '</div>';
-    // projects
+    return h;
+}
+function ptSecProjects(w, can) {
+    let h = '';
     h += '<div class="editor-card pt-card"><div class="label-heading">Projects</div>' + (can.all_projects ? '' : '<p class="pt-sub">You see the projects you are assigned to.</p>');
     h += w.projects.length ? w.projects.map(p => '<div class="pt-row"><div><b>' + escapeHtml(p.name) + '</b> <span class="pt-pill">' + escapeHtml(p.status) + '</span>'
         + '<small>' + (p.client ? 'Client: ' + escapeHtml(p.client) : 'No client') + (p.due ? ' &middot; due ' + escapeHtml(p.due) : '') + '</small>'
@@ -4371,7 +4448,72 @@ function ptRenderWs() {
         + (can.manage_projects ? '<button class="btn-glass btn-secondary-link" onclick="ptProjectForm(\'' + escapeHtml(p.id) + '\')">Edit</button>' : '') + '</div>').join('')
         : '<p class="pt-sub">No projects yet.</p>';
     if (can.manage_projects) h += '<div class="pt-actions"><button class="btn-glass" onclick="ptProjectForm(\'\')"><i class="fa-solid fa-plus"></i> New project</button></div><div id="pt-pform"></div>';
-    root.innerHTML = h + '</div>';
+    return h + '</div>';
+}
+function ptNeedsApproval(w) { return !!(w.settings && w.settings.require_approval) && !(w.can && w.can.approve_builds); }
+function ptSecCreate(w, can) {
+    const on = !!(w.settings && w.settings.require_approval);
+    let h = '<div class="editor-card pt-card"><div class="label-heading">Create a server for this workspace</div>'
+        + '<div class="ws-tagrow"><span class="ws-badge"><i class="fa-solid fa-people-roof"></i> <span>' + escapeHtml(w.workspace.name) + '</span></span></div>'
+        + '<p class="pt-sub">Servers built here are free. Each one is logged in this workspace under your name, so the owner can see who built what. '
+        + (ptNeedsApproval(w) ? 'The owner or an approver has to approve every build before the bot builds it.' : (on ? 'You can approve builds, so yours start right away.' : 'Builds start right away.')) + '</p>'
+        + '<p class="pt-sub">Servers for yourself are built from the Home page, not from here.</p>';
+    if (!can.build) h += '<div class="pt-notice warn">' + escapeHtml(w.build_note || 'You cannot build servers here.') + '</div>';
+    else h += '<div class="ws-start"><button class="btn-glass" onclick="ptStartBuild(\'generator\')"><i class="fa-solid fa-wand-magic-sparkles"></i> Describe it and let the AI build the layout</button>'
+        + '<button class="btn-glass btn-secondary-link" onclick="ptStartBuild(\'templates\')"><i class="fa-solid fa-table-cells-large"></i> Start from a template</button>'
+        + '<button class="btn-glass btn-secondary-link" onclick="ptStartBuild(\'wizard\')"><i class="fa-solid fa-list-check"></i> Answer a few questions</button></div>';
+    return h + '</div>';
+}
+function ptStartBuild(kind) {
+    const w = PT.ws; if (!w || !(w.can && w.can.build)) return;
+    WS_BUILD = {id: PT.wsId, name: w.workspace.name, approval: ptNeedsApproval(w)};
+    if (kind === 'templates') openTemplates(); else if (kind === 'wizard') openWizard(); else navigateTo('page-generator');
+}
+function ptBuildRow(b, w, can) {
+    const c = b.counts || {}, who = can.approve_builds ? 'By ' + escapeHtml(b.name || b.user_id) + ' &middot; ' : '';
+    let extra = '';
+    if (b.status === 'approved' || b.status === 'rejected' || b.decided_by) extra = (b.status === 'rejected' ? 'Declined' : 'Approved') + ' by ' + escapeHtml(b.decided_name || b.decided_by) + (b.note ? ': ' + escapeHtml(b.note) : '');
+    else if (b.auto_approved) extra = 'Approved automatically';
+    if ((b.status === 'failed' || b.status === 'rejected') && b.detail && !extra) extra = escapeHtml(b.detail);
+    let acts = '';
+    if (b.status === 'awaiting_approval') {
+        if (can.approve_builds) acts = '<div class="pt-btns"><button class="btn-glass" onclick="ptBuildDecide(\'' + escapeHtml(b.id) + '\', true, this)">Approve</button>'
+            + '<button class="btn-glass btn-secondary-link" onclick="ptBuildDecide(\'' + escapeHtml(b.id) + '\', false, this)">Decline</button></div>';
+        else if (b.user_id === w.you) acts = '<button class="btn-glass btn-secondary-link" onclick="ptBuildCancel(\'' + escapeHtml(b.id) + '\', this)">Cancel</button>';
+    }
+    return '<div class="pt-row"><div><b>' + escapeHtml(b.server_name) + '</b> <span class="pt-pill ' + escapeHtml(b.status) + '">' + escapeHtml(b.label) + '</span>'
+        + '<small>' + who + escapeHtml(b.created) + ' &middot; server ' + escapeHtml(b.target_server_id) + '</small>'
+        + '<small>' + (c.categories || 0) + ' categories, ' + (c.channels || 0) + ' channels, ' + (c.roles || 0) + ' roles</small>'
+        + (extra ? '<small>' + extra + '</small>' : '') + '</div>' + acts + '</div>';
+}
+function ptSecBuilds(w, can) {
+    const rows = w.builds || [];
+    return '<div class="editor-card pt-card"><div class="label-heading">Builds</div><p class="pt-sub">' + (can.approve_builds ? 'Every server built from this workspace, and who built it.' : 'The servers you built from this workspace.') + '</p>'
+        + (rows.length ? rows.map(b => ptBuildRow(b, w, can)).join('') : '<p class="pt-sub">Nothing was built from this workspace yet.</p>')
+        + '<div class="pt-actions"><button class="btn-glass btn-secondary-link" onclick="ptRefresh(this)"><i class="fa-solid fa-rotate"></i> Refresh</button></div></div>';
+}
+async function ptRefresh(btn) { btn.disabled = true; await ptLoadWs(PT.wsId); }
+async function ptBuildDecide(id, approve, btn) {
+    let note = '';
+    if (!approve) { const n = window.prompt('Reason for declining (optional). The person will see it.', ''); if (n === null) return; note = n; }
+    if (await ptAct('build_decide', {id, approve, note}, btn, approve ? 'Approved. The bot is starting the build.' : 'Declined.')) await ptLoadWs(PT.wsId);
+}
+async function ptBuildCancel(id, btn) {
+    if (!confirm('Cancel this build request?')) return;
+    if (await ptAct('build_cancel', {id}, btn, 'Build cancelled.')) await ptLoadWs(PT.wsId);
+}
+function ptSecSettings(w, can) {
+    const on = !!(w.settings && w.settings.require_approval);
+    return '<div class="editor-card pt-card"><div class="label-heading">Settings</div>'
+        + '<label class="pt-switch"><input type="checkbox" id="pt-set-approval"' + (on ? ' checked' : '') + ' onchange="ptSetApproval(this)"><span>Ask for permission before building</span></label>'
+        + '<p class="pt-sub" style="margin-top:8px;">When this is on, a build from an employee waits here until you or someone allowed to approve builds says yes. The bot still logs every build as usual. '
+        + 'Give people the <b>' + escapeHtml((w.perm_labels && w.perm_labels.approve_builds) || 'Approve builds') + '</b> permission on the Team tab to let them approve. Builds from you and from approvers start right away.</p></div>';
+}
+async function ptSetApproval(box) {
+    box.disabled = true;
+    const j = await ptAct('settings', {require_approval: box.checked}, null, box.checked ? 'Builds now need approval.' : 'Builds now start right away.');
+    box.disabled = false;
+    if (j) { PT.ws.settings = j.settings; ptRenderWs(); } else box.checked = !box.checked;
 }
 function ptProjectForm(id) {
     const w = PT.ws, p = id ? w.projects.find(x => x.id === id) : null, box = document.getElementById('pt-pform');
@@ -4800,6 +4942,7 @@ async function ptoOpenWs(id, quiet) {
             + (m.role === 'owner' ? '' : '<button class="btn-glass btn-secondary-link own-small" onclick="ptoWsAction(\'' + escapeHtml(w.id) + '\', \'remove_member\', this, \'' + escapeHtml(m.user_id) + '\')">Remove</button>') + '</div>').join('')
         + (j.invites.length ? '<h4>Pending invitations (' + j.invites.length + ')</h4>' + j.invites.map(i => '<div class="own-list-item"><span>' + escapeHtml(i.name || i.user_id) + ' <small>' + escapeHtml(i.user_id) + ' &middot; expires ' + escapeHtml(i.expires) + '</small></span></div>').join('') : '')
         + '<h4>Projects (' + j.projects.length + ')</h4>' + (j.projects.length ? j.projects.slice(0, 20).map(p => '<div class="own-list-item"><span>' + escapeHtml(p.name) + ' <small>' + escapeHtml(p.status) + (p.client ? ' &middot; ' + escapeHtml(p.client) : '') + '</small></span></div>').join('') : '<p>None.</p>')
+        + '<h4>Builds (' + (j.builds || []).length + ')</h4>' + ((j.builds || []).length ? j.builds.slice(0, 30).map(b => '<div class="own-list-item"><span><b>' + escapeHtml(b.server_name) + '</b> <span class="pt-pill ' + escapeHtml(b.status) + '">' + escapeHtml(b.label) + '</span><br><small>By ' + escapeHtml(b.name || b.user_id) + ' &middot; ' + escapeHtml(b.created) + ' &middot; server ' + escapeHtml(b.target_server_id) + (b.detail ? ' &middot; ' + escapeHtml(b.detail) : '') + '</small></span></div>').join('') : '<p>Nothing was built from this workspace yet.</p>')
         + '<h4>Application history</h4>' + (j.applications.length ? j.applications.map(a => '<div class="own-list-item"><span>' + escapeHtml(a.studio) + ' ' + ptoPill(a.status) + ' <small>' + escapeHtml(a.created) + '</small></span></div>').join('') : '<p>None.</p>')
         + '<h4>Activity</h4>' + ptoLogHtml(j.log) + '</div>';
     if (!quiet) box.scrollIntoView({block: 'nearest'});
