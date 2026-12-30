@@ -1277,7 +1277,7 @@ body.tos-locked { overflow: hidden; }
 .pt-two { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
 @media (max-width: 520px) { .pt-two { grid-template-columns: 1fr; } .pt-row { flex-wrap:wrap; } .pt-row > button { width:100%; } }
 </style>
-<div class="brand-header"><h1>Partnership</h1><p>A shared workspace for studios and teams. Partners and the people they approve build servers for free.</p></div>
+<div class="brand-header"><h1>Workspace</h1><p>A shared space for studios and teams. Anyone can apply. Servers built from a workspace cost no points, and every build is logged.</p></div>
 <div id="pt-root"><p class="own-note">Loading...</p></div>
 <button class="btn-glass btn-secondary-link" style="margin-top:16px;" onclick="navigateTo('page-landing')"><i class="fa-solid fa-arrow-left"></i> Back</button>
 </div>
@@ -1604,7 +1604,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <button class="btn-glass btn-secondary-link" data-group="members" data-tab="security" hidden>Security</button>
 <button class="btn-glass btn-secondary-link" data-group="members" data-tab="codes" hidden>Promo codes</button>
 <button class="btn-glass btn-secondary-link" data-group="members" data-tab="staff" hidden>Staff panel</button>
-<button class="btn-glass btn-secondary-link" data-group="members" data-tab="partners" hidden>Partnerships</button>
+<button class="btn-glass btn-secondary-link" data-group="members" data-tab="partners" hidden>Workspaces</button>
 <button class="btn-glass btn-secondary-link" data-group="website" data-tab="updates" hidden>Updates</button>
 <button class="btn-glass btn-secondary-link" data-group="website" data-tab="shop" hidden>Shop and sales</button>
 <button class="btn-glass btn-secondary-link" data-group="website" data-tab="rules" hidden>Builds and rules</button>
@@ -4236,10 +4236,11 @@ async function ptLoad() {
     if (PT.wsId && j.workspaces.some(w => w.id === PT.wsId)) await ptLoadWs(PT.wsId); else { PT.wsId = ''; ptRender(); }
 }
 function ptPerks() {
-    return '<div class="editor-card pt-card"><div class="label-heading">What partners get</div><div class="pt-perks">'
-        + '<div class="pt-perk"><i class="fa-solid fa-server"></i><b>Free server building</b><span>You and the people you approve build servers without paying points, even when the price is on.</span></div>'
+    return '<div class="editor-card pt-card"><div class="label-heading">What a workspace gives you</div><div class="pt-perks">'
+        + '<div class="pt-perk"><i class="fa-solid fa-server"></i><b>Free server building</b><span>Servers built from your workspace cost no points, even when the price is on.</span></div>'
         + '<div class="pt-perk"><i class="fa-solid fa-people-roof"></i><b>A workspace for your team</b><span>A private space for your studio. Invite employees and choose what each person can do.</span></div>'
         + '<div class="pt-perk"><i class="fa-solid fa-list-check"></i><b>Client projects</b><span>Keep every client job in one place and assign it to the right person.</span></div>'
+        + '<div class="pt-perk"><i class="fa-solid fa-clipboard-check"></i><b>A log and optional approval</b><span>Every build is logged in the workspace. Turn on approval and the owner signs off before anything is built.</span></div>'
         + '</div></div>';
 }
 function ptRender() {
@@ -4719,7 +4720,7 @@ function ptoRender() {
     const d = PTO.data, o = d.overview;
     document.getElementById('pto-stats').innerHTML = [['Workspaces', o.total], ['Active', o.active], ['Waiting', o.pending_applications], ['Suspended', o.suspended], ['Closed', o.closed], ['Revoked', o.revoked]]
         .map(x => '<div><b>' + x[1] + '</b><small>' + x[0] + '</small></div>').join('');
-    document.getElementById('pto-info').textContent = 'Approved partners get the workspace role (' + d.role_id + ') in server ' + d.main_guild_id + '. The database decides who has access; the role follows it.';
+    document.getElementById('pto-info').textContent = 'Approved workspaces get the workspace role (' + d.role_id + ') in server ' + d.main_guild_id + '. The database decides who has access; the role follows it.';
     const sel = document.getElementById('pto-chan'), cur = d.config.channel_id;
     sel.innerHTML = '<option value="">No channel (posts off)</option>' + d.channels.map(c => '<option value="' + escapeHtml(c.id) + '">#' + escapeHtml(c.name) + (c.category ? ' (' + escapeHtml(c.category) + ')' : '') + '</option>').join('');
     sel.value = d.channels.some(c => c.id === cur) ? cur : '';
@@ -4805,7 +4806,7 @@ async function ptoOpenWs(id, quiet) {
 }
 async function ptoWsAction(id, action, btn, userId) {
     const text = {suspend: 'Suspend this workspace? Management and free building stop right away.', close: 'Close this workspace? Access and free building stop. The data is kept.',
-        revoke: 'Revoke partnership access for this workspace?', remove_member: 'Remove this person from the workspace?', change_owner: 'Make that person the new owner? The current owner becomes an employee.'}[action];
+        revoke: 'Revoke access for this workspace?', remove_member: 'Remove this person from the workspace?', change_owner: 'Make that person the new owner? The current owner becomes an employee.'}[action];
     if (text && !confirm(text)) return;
     const body = {action, reason: ptV('pto-ws-reason')};
     if (action === 'change_owner') body.user_id = ptV('pto-owner-id');
