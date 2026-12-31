@@ -6,6 +6,7 @@ import discord
 from discord.ext import commands
 import brand
 import healthlog
+import bandwidth   # starts counting the bot's outgoing traffic at once (see bandwidth.py)
 import wake
 import time
 

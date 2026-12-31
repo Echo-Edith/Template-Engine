@@ -6,6 +6,7 @@ import hashlib
 import platform
 from collections import deque, OrderedDict
 import healthlog
+import bandwidth
 import json
 import random
 import io
@@ -5512,6 +5513,11 @@ def _memory_mb() -> float:
         return 0.0
 
 
+def _bandwidth_small() -> dict:
+    s = bandwidth.METER.status()
+    return {"mb": s["used_mb"], "pct": s["pct"], "lvl": s["level"], "src": 1 if s["source"] == "counter" else 0, "gb": s["limit_gb"]}
+
+
 def _health_small(bot) -> dict:
     """A few numbers (about 300 bytes) sent with every once-a-minute "still alive" message."""
     lat = bot.latency
@@ -5527,7 +5533,8 @@ def _health_small(bot) -> dict:
     snap = EGRESS.snapshot()
     return {"up": int(time.time() - BOT_STARTED), "lat": None if (lat != lat or lat == float("inf")) else round(lat * 1000), "mem": _memory_mb(),
             "g": len(bot.guilds), "ji": jobs_every, "down": loops_down[:8], "commit": (os.environ.get("RENDER_GIT_COMMIT") or "")[:7],
-            "dpy": discord.__version__, "py": platform.python_version(), "eg_mb": snap["mb"], "eg_h": snap["hours"]}
+            "dpy": discord.__version__, "py": platform.python_version(), "eg_mb": snap["mb"], "eg_h": snap["hours"],
+            "bw": _bandwidth_small()}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -5731,6 +5738,8 @@ class FeaturesCog(commands.Cog):
         load_runtime_state()
         self.scheduler_loop.start()
         self.owner_jobs_loop.start()
+        bandwidth.register(self.scheduler_loop, 10, 60)
+        self.bandwidth_loop.start()
         asyncio.create_task(self._updates_dm_cleanup())
         self._msglog_boot = asyncio.create_task(self._msglog_backfill_all())
 
@@ -5745,9 +5754,60 @@ class FeaturesCog(commands.Cog):
     async def cog_unload(self):
         self.scheduler_loop.cancel()
         self.owner_jobs_loop.cancel()
+        self.bandwidth_loop.cancel()
         boot = getattr(self, "_msglog_boot", None)
         if boot is not None:
             boot.cancel()
+
+    # -------------------------------------------------------------
+    # BANDWIDTH GUARD: measures the real outgoing traffic and slows background work before Render's monthly limit
+    # -------------------------------------------------------------
+    @tasks.loop(seconds=60)
+    async def bandwidth_loop(self):
+        meter = bandwidth.METER
+        try:
+            if not meter.loaded:
+                if db_settings is None:
+                    meter.loaded = True
+                else:
+                    doc = await asyncio.to_thread(db_settings.find_one, {"_id": bandwidth.DOC_ID})
+                    meter.load(doc)
+                    if doc is None:                                    # the very first run: add what was used before counting started
+                        try:
+                            meter.seed(float(os.environ.get("BANDWIDTH_ALREADY_USED_GB", "") or 0))
+                        except ValueError:
+                            pass
+            meter.tick()
+            changed = bandwidth.apply_to_loops()
+            news = meter.level_to_announce()
+            if news:
+                await self._bandwidth_announce(news)
+            if meter.loaded and db_settings is not None and (news or meter.due_for_save()):
+                await asyncio.to_thread(db_settings.update_one, {"_id": bandwidth.DOC_ID}, {"$set": meter.dump()}, True)
+                meter.mark_saved()
+            if changed:
+                print(f"[Bandwidth] Background work is now set for level {bandwidth.NAMES[meter.level()]}.")
+        except Exception as e:
+            print(f"[Bandwidth Error] {e!r}")
+
+    @bandwidth_loop.before_loop
+    async def _bandwidth_wait(self):
+        await self.bot.wait_until_ready()
+
+    async def _bandwidth_announce(self, level: int):
+        s = bandwidth.METER.status()
+        used = f"about {s['used_mb'] / 1024:.2f} GB of Render's {s['limit_gb']:g} GB this month ({s['pct']}%)"
+        text = {
+            1: f"Bandwidth warning: the bot has sent {used}. Nothing has changed yet.",
+            2: f"Bandwidth saver is on: the bot has sent {used}. Background work now runs about {bandwidth.FACTORS[2]:g} times slower, so website buttons can take up to half a minute. Commands and security features are not slowed.",
+            3: f"Bandwidth is critical: the bot has sent {used}. Background work now runs about {bandwidth.FACTORS[3]:g} times slower. Render suspends the bot at the limit until the next month.",
+        }[level]
+        print(f"[Bandwidth Warning] {text}")
+        try:
+            user = self.bot.get_user(BOT_OWNER_ID) or await self.bot.fetch_user(BOT_OWNER_ID)
+            await user.send(text)
+        except Exception as e:
+            print(f"[Bandwidth Error] Could not message the owner: {e!r}")
 
     # Own fast loop: website owner panel actions start within about 1 second,
     # even while the slower scheduler is busy with giveaways.
@@ -5756,7 +5816,7 @@ class FeaturesCog(commands.Cog):
         await run_jobs_pass(self.bot)
         # Slow when nothing happens, fast for a while after a job was found (someone is using the website).
         try:
-            want = JOBS_BUSY_SECONDS if time.time() < JOBS_STATE["busy_until"] else JOBS_IDLE_SECONDS
+            want = bandwidth.scaled(JOBS_BUSY_SECONDS if time.time() < JOBS_STATE["busy_until"] else JOBS_IDLE_SECONDS, 120)
             if abs((self.owner_jobs_loop.seconds or 0) - want) > 0.01:
                 self.owner_jobs_loop.change_interval(seconds=want)
         except Exception as e:
@@ -5795,7 +5855,7 @@ class FeaturesCog(commands.Cog):
         except Exception as e:
             print(f"[Giveaway Loop Error] {e!r}")
             GIVEAWAY_DEBUG["last_error"] = f"Giveaway loop: {e!r}"
-        if datetime.now(timezone.utc).timestamp() - BOOST_SYNC["last"] >= 600:
+        if datetime.now(timezone.utc).timestamp() - BOOST_SYNC["last"] >= bandwidth.scaled(600, 3600):
             BOOST_SYNC["last"] = datetime.now(timezone.utc).timestamp()
             GIVEAWAY_DEBUG["stage"] = "boost rewards"
             try:
@@ -5808,13 +5868,16 @@ class FeaturesCog(commands.Cog):
                 snap = EGRESS.snapshot()
                 EGRESS_HISTORY.append({"at": int(time.time()), **snap})
                 HEALTH["egress_version"] += 1
+                bandwidth.METER.add_estimate(snap["mb"] * 1048576)       # only counts while the real counter cannot be read
                 print(f"[Egress] {EGRESS.report()}")
+                bw = bandwidth.METER.status()
+                print(f"[Bandwidth] {bw['used_mb']:.0f} MB of {bw['limit_gb']:g} GB this month ({bw['pct']}%), level {bw['name']}, measured by the {bw['source']}")
         except Exception as e:
             print(f"[Egress Error] {e!r}")
         # TE Premium role: check people whose premium just changed, and everyone every 5 minutes
         try:
             now_ts = datetime.now(timezone.utc).timestamp()
-            if now_ts - PREMIUM_ROLE_SYNC["last"] >= 300:
+            if now_ts - PREMIUM_ROLE_SYNC["last"] >= bandwidth.scaled(300, 1800):
                 PREMIUM_ROLE_SYNC["last"] = now_ts
                 PREMIUM_ROLE_DIRTY.clear()
                 GIVEAWAY_DEBUG["stage"] = "premium role"
@@ -5827,7 +5890,7 @@ class FeaturesCog(commands.Cog):
             print(f"[Premium Role Sync Error] {e!r}")
         # Website owner panel: run waiting jobs, and refresh the server list every minute
         try:
-            if datetime.now(timezone.utc).timestamp() - OWNER_PUBLISH["last"] >= 60:
+            if datetime.now(timezone.utc).timestamp() - OWNER_PUBLISH["last"] >= bandwidth.scaled(60, 900):
                 OWNER_PUBLISH["last"] = datetime.now(timezone.utc).timestamp()
                 publish_owner_data(self.bot)
                 for g in list(self.bot.guilds):
@@ -6187,7 +6250,7 @@ class FeaturesCog(commands.Cog):
 
     async def msglog_backfill_guild(self, guild: discord.Guild) -> int:
         """Reads the recent messages of every channel the bot can see in this server. Returns how many were read."""
-        if guild.id in self._msglog_running:
+        if guild.id in self._msglog_running or bandwidth.skip_optional():
             return 0
         self._msglog_running.add(guild.id)
         read = 0

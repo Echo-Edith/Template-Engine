@@ -1,4 +1,5 @@
 import os
+import bandwidth
 import re
 import json
 import uuid
@@ -6121,6 +6122,7 @@ class GamblingCog(commands.Cog):
         self.bot.loop.create_task(self.prepare_cards())
         self.bot.loop.create_task(self.restore())
         self.trivia_event_loop.start()
+        bandwidth.register(self.trivia_event_loop, 15, 120)
         self.game_sweeper.start()
 
     async def cog_unload(self):

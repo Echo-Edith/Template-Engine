@@ -5313,10 +5313,19 @@ async function healthLoad(quiet) {
         }
         document.getElementById('hl-ver').textContent = h.py ? 'Version ' + (h.commit || 'unknown') + ', Python ' + h.py + ', discord.py ' + h.dpy + '.' : '';
         // data sent out
-        const eg = r.egress || {}, gb = eg.month_gb, lim = r.limit_gb || 5, fill = document.getElementById('hl-meter-fill'), meter = document.getElementById('hl-meter');
-        const lvl = gb == null ? 'ok' : gb > lim ? 'bad' : gb > lim * 0.7 ? 'warn' : 'ok';
-        meter.className = 'hl-meter hl-' + lvl; fill.style.width = gb == null ? '0%' : Math.min(100, gb / lim * 100) + '%';
-        document.getElementById('hl-gauge').textContent = gb == null ? 'Not enough data yet. The bot needs to run for about 15 minutes.' : 'About ' + gb.toFixed(2) + ' GB a month at this speed, of the ' + lim + ' GB Render allows.';
+        const eg = r.egress || {}, gb = eg.month_gb, bw = h.bw && typeof h.bw === 'object' ? h.bw : null, lim = (bw && bw.gb) || r.limit_gb || 5, fill = document.getElementById('hl-meter-fill'), meter = document.getElementById('hl-meter');
+        if (bw) {
+            // the bot's own count of everything it sent this month (database, Discord and website), saved in the database
+            const used = bw.mb / 1024, modes = ['Normal', 'Warning', 'Saver', 'Critical'];
+            meter.className = 'hl-meter hl-' + (bw.lvl >= 2 ? 'bad' : bw.lvl === 1 ? 'warn' : 'ok'); fill.style.width = Math.min(100, bw.pct) + '%';
+            document.getElementById('hl-gauge').textContent = 'Sent so far this month: ' + used.toFixed(2) + ' GB of the ' + lim + ' GB Render allows (' + bw.pct + '%). Mode: ' + (modes[bw.lvl] || 'Normal') + '.'
+                + (bw.lvl >= 2 ? ' Background work is slowed down.' : '') + (bw.src ? '' : ' The bot cannot read the machine counter, so this is only an estimate.')
+                + (gb != null ? ' Database traffic alone is about ' + gb.toFixed(2) + ' GB a month at this speed.' : '');
+        } else {
+            const lvl = gb == null ? 'ok' : gb > lim ? 'bad' : gb > lim * 0.7 ? 'warn' : 'ok';
+            meter.className = 'hl-meter hl-' + lvl; fill.style.width = gb == null ? '0%' : Math.min(100, gb / lim * 100) + '%';
+            document.getElementById('hl-gauge').textContent = gb == null ? 'Not enough data yet. The bot needs to run for about 15 minutes.' : 'About ' + gb.toFixed(2) + ' GB a month at this speed, of the ' + lim + ' GB Render allows.';
+        }
         const bars = document.getElementById('hl-bars'); bars.textContent = '';
         const rows = (eg.history || []).slice(-24).map(e => ({mb: e.mb, at: e.at, cur: false}));
         if (eg.now_hours >= 0.05 && eg.now_mb != null) rows.push({mb: eg.now_mb / Math.max(eg.now_hours, 0.05), at: r.now, cur: true, partial: eg.now_mb});

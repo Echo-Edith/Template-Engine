@@ -1775,7 +1775,20 @@ def _health_warnings(online: bool, age: float, h: dict, month_gb, errors_recent:
         out.append({"level": "warn", "text": f"Discord is answering slowly ({h['lat']} ms)."})
     if h.get("mem") and h["mem"] > 400:
         out.append({"level": "warn" if h["mem"] < 470 else "bad", "text": f"The bot uses {h['mem']:.0f} MB of the 512 MB on Render's free plan."})
-    if month_gb is not None and month_gb > RENDER_FREE_GB * 0.7:
+    bw = h.get("bw") if isinstance(h.get("bw"), dict) else None
+    try:
+        bw_lvl = int(bw.get("lvl") or 0) if bw else 0
+        used_gb = float(bw.get("mb") or 0) / 1024 if bw else 0.0
+        bw_lim = float(bw.get("gb") or RENDER_FREE_GB) if bw else RENDER_FREE_GB
+    except (TypeError, ValueError):
+        bw, bw_lvl = None, 0                      # a garbled report from the bot must never break the whole page
+    if bw and bw_lvl >= 1:
+        bw_lvl = min(bw_lvl, 3)
+        texts = {1: "Traffic warning: nothing is slowed down yet.",
+                 2: "Bandwidth saver is on: background work runs about 4 times slower, so website buttons can take up to half a minute.",
+                 3: "Bandwidth is critical: background work runs about 12 times slower and optional reading is skipped."}
+        out.append({"level": "warn" if bw_lvl == 1 else "bad", "text": f"The bot has sent about {used_gb:.2f} GB of Render's {bw_lim:g} GB this month ({bw.get('pct')}%). " + texts[bw_lvl]})
+    elif month_gb is not None and month_gb > RENDER_FREE_GB * 0.7:
         out.append({"level": "bad" if month_gb > RENDER_FREE_GB else "warn", "text": f"At this speed the database traffic alone reaches about {month_gb:.1f} GB a month. Render's free limit is {RENDER_FREE_GB:.0f} GB."})
     if errors_recent:
         out.append({"level": "warn", "text": f"{errors_recent} error{'s' if errors_recent != 1 else ''} in the last hour. See the list below."})
