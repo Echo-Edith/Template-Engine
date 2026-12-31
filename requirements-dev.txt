@@ -1,0 +1,4 @@
+mongomock>=4.1
+playwright>=1.40
+# optional, only makes the screenshots of the browser tests prettier:
+# fontawesomefree
