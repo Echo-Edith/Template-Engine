@@ -4,7 +4,7 @@ import time
 import uuid
 import hashlib
 import platform
-from collections import deque
+from collections import deque, OrderedDict
 import healthlog
 import json
 import random
@@ -5084,6 +5084,7 @@ async def run_owner_job(bot, job: dict) -> str:
             ch = await _job_text_channel(bot, p)
             cfg["message_log"] = ch.id
             save_guild_config(guild.id)
+            _start_msglog_backfill(bot, guild)
             return f"Message log is on in {guild.name}: #{ch.name}."
         kind = p.get("kind")
         if kind not in ("join", "leave"):
@@ -5691,9 +5692,28 @@ def publish_owner_data(bot, force: bool = False):
 # -------------------------------------------------------------
 # FEATURES COG: points listener, welcome bonus, auto DM, auto build
 # -------------------------------------------------------------
+def _start_msglog_backfill(bot, guild):
+    """Runs in the background so the command or job that switched the log on answers at once."""
+    cog = bot.get_cog("FeaturesCog")
+    if cog is not None and guild is not None:
+        asyncio.ensure_future(cog.msglog_backfill_guild(guild))
+
+
+# Message log: Discord only hands over the text of a deleted or edited message if the bot has seen it before.
+# So when the bot starts (and when a message log is switched on) it reads the most recent messages of every channel
+# it can see in those servers. Messages sent before a deploy are then known too. This only reads from Discord;
+# nothing is stored in the database, so it adds nothing to the Render bandwidth.
+MSGLOG_BACKFILL_LIMIT = 100        # recent messages read per channel
+MSGLOG_SEEN_MAX = 20000            # most messages kept (about the size of Discord's own cache)
+MSGLOG_BACKFILL_PAUSE = 0.7        # seconds between channels, to stay far below Discord's rate limits
+MSGLOG_TEXT_MAX = 1000             # the log shows 900 characters, so no more is kept
+
+
 class FeaturesCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self._msglog_seen: "OrderedDict[int, dict]" = OrderedDict()
+        self._msglog_running: set = set()
         bot.tree.interaction_check = blocked_check  # every slash command goes through the blacklist
 
     @commands.Cog.listener()
@@ -5712,6 +5732,7 @@ class FeaturesCog(commands.Cog):
         self.scheduler_loop.start()
         self.owner_jobs_loop.start()
         asyncio.create_task(self._updates_dm_cleanup())
+        self._msglog_boot = asyncio.create_task(self._msglog_backfill_all())
 
     async def _updates_dm_cleanup(self):
         """A broadcast that was running when the bot stopped cannot continue, so it is marked as interrupted."""
@@ -5724,6 +5745,9 @@ class FeaturesCog(commands.Cog):
     async def cog_unload(self):
         self.scheduler_loop.cancel()
         self.owner_jobs_loop.cancel()
+        boot = getattr(self, "_msglog_boot", None)
+        if boot is not None:
+            boot.cancel()
 
     # Own fast loop: website owner panel actions start within about 1 second,
     # even while the slower scheduler is busy with giveaways.
@@ -6151,6 +6175,72 @@ class FeaturesCog(commands.Cog):
         channel_id = get_guild_config(guild_id).get("message_log")
         return self.bot.get_channel(int(channel_id)) if channel_id else None
 
+    def _msglog_remember(self, m: discord.Message):
+        info = {"author_id": m.author.id, "bot": bool(m.author.bot)}
+        if not m.author.bot:                      # the text of bots is never logged, so it is not kept
+            info["content"] = (m.content or "")[:MSGLOG_TEXT_MAX]
+            info["files"] = [a.filename for a in m.attachments][:10]
+        self._msglog_seen[m.id] = info
+        self._msglog_seen.move_to_end(m.id)
+        while len(self._msglog_seen) > MSGLOG_SEEN_MAX:
+            self._msglog_seen.popitem(last=False)
+
+    async def msglog_backfill_guild(self, guild: discord.Guild) -> int:
+        """Reads the recent messages of every channel the bot can see in this server. Returns how many were read."""
+        if guild.id in self._msglog_running:
+            return 0
+        self._msglog_running.add(guild.id)
+        read = 0
+        try:
+            log_id = int(get_guild_config(guild.id).get("message_log") or 0)
+            me = guild.me
+            if me is None:
+                return 0
+            for channel in list(guild.text_channels) + list(guild.threads):
+                if channel.id == log_id:
+                    continue
+                perms = channel.permissions_for(me)
+                if not (perms.view_channel and perms.read_message_history):
+                    continue
+                try:
+                    async for m in channel.history(limit=MSGLOG_BACKFILL_LIMIT):
+                        if m.id not in self._msglog_seen:       # a newer copy (an edit seen live) must not be overwritten
+                            self._msglog_remember(m)
+                        read += 1
+                except (discord.Forbidden, discord.NotFound):
+                    pass
+                except discord.HTTPException as e:
+                    print(f"[Message Log] Could not read #{getattr(channel, 'name', channel.id)}: {e!r}")
+                await asyncio.sleep(MSGLOG_BACKFILL_PAUSE)
+            print(f"[Message Log] Read {read} recent messages in {guild.name}.")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            print(f"[Message Log] Reading recent messages in {guild.id} failed: {e!r}")
+        finally:
+            self._msglog_running.discard(guild.id)
+        return read
+
+    async def _msglog_backfill_all(self):
+        """At start-up: every server with a message log reads its recent messages, one after the other."""
+        try:
+            await self.bot.wait_until_ready()
+            for guild in list(self.bot.guilds):
+                if get_guild_config(guild.id).get("message_log"):
+                    await self.msglog_backfill_guild(guild)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            print(f"[Message Log] Start-up read failed: {e!r}")
+
+    def _msglog_known(self, payload) -> Optional[dict]:
+        """What the bot knows about a message: Discord's cache first, then what was read at start-up."""
+        cached = payload.cached_message
+        if cached is not None:
+            return {"author_id": cached.author.id, "bot": bool(cached.author.bot), "content": cached.content or "",
+                    "files": [a.filename for a in cached.attachments]}
+        return self._msglog_seen.get(payload.message_id)
+
     @commands.Cog.listener("on_raw_message_edit")
     async def msglog_on_edit(self, payload: discord.RawMessageUpdateEvent):
         log_channel = self._message_log_channel(payload.guild_id)
@@ -6159,20 +6249,21 @@ class FeaturesCog(commands.Cog):
         data = payload.data or {}
         if "content" not in data:
             return  # only a link preview or embed changed
-        cached = payload.cached_message
-        author = cached.author if cached else None
-        if (author and author.bot) or (data.get("author") or {}).get("bot"):
+        known = self._msglog_known(payload)
+        if (known and known.get("bot")) or (data.get("author") or {}).get("bot"):
             return
-        before = cached.content if cached else None
+        before = known.get("content") if known else None
         after = data.get("content", "")
+        if known is not None and payload.cached_message is None:
+            known["content"] = after[:MSGLOG_TEXT_MAX]          # a later delete shows the newest text
         if before is not None and before == after:
             return
-        author_id = author.id if author else int((data.get("author") or {}).get("id", 0) or 0)
+        author_id = known["author_id"] if known else int((data.get("author") or {}).get("id", 0) or 0)
         jump = f"https://discord.com/channels/{payload.guild_id}/{payload.channel_id}/{payload.message_id}"
         log_out = log_payload("Message Edited", COLOR_GOLD, [
             ("Author", f"<@{author_id}>\n`{author_id}`" if author_id else "`Unknown`"),
             ("Channel", f"<#{payload.channel_id}>"),
-            ("Before", f"```{before[:900]}```" if before else "`Unknown (sent before the bot started)`"),
+            ("Before", f"```{before[:900]}```" if before else ("`(empty)`" if before == "" else "`Unknown (the bot never saw the original text)`")),
             ("After", f"```{after[:900]}```" if after else "`(empty)`"),
             ("Message", f"[Jump to message]({jump})"),
         ])
@@ -6183,23 +6274,24 @@ class FeaturesCog(commands.Cog):
 
     @commands.Cog.listener("on_raw_message_delete")
     async def msglog_on_delete(self, payload: discord.RawMessageDeleteEvent):
+        known = self._msglog_known(payload)
+        self._msglog_seen.pop(payload.message_id, None)
         log_channel = self._message_log_channel(payload.guild_id)
         if log_channel is None or payload.channel_id == log_channel.id:
             return
-        cached = payload.cached_message
-        if cached and cached.author.bot:
+        if known and known.get("bot"):
             return
         items = [
-            ("Author", f"{cached.author.mention}\n`{cached.author.id}`" if cached else "`Unknown`"),
+            ("Author", f"<@{known['author_id']}>\n`{known['author_id']}`" if known else "`Unknown`"),
             ("Channel", f"<#{payload.channel_id}>"),
         ]
-        if cached:
-            content = cached.content
+        if known:
+            content = known.get("content") or ""
             items.append(("Content", f"```{content[:900]}```" if content else "`(no text)`"))
-            if cached.attachments:
-                items.append(("Attachments", "\n".join(f"`{a.filename}`" for a in cached.attachments)[:1000]))
+            if known.get("files"):
+                items.append(("Attachments", "\n".join(f"`{f}`" for f in known["files"])[:1000]))
         else:
-            items.append(("Content", "`Unknown (sent before the bot started)`"))
+            items.append(("Content", "`Unknown (the bot never saw this message)`"))
         items.append(("Message ID", f"`{payload.message_id}`"))
         log_out = log_payload("Message Deleted", COLOR_RED, items)
         try:

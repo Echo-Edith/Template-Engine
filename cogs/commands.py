@@ -3676,9 +3676,13 @@ class CommandsCog(commands.Cog):
                 return
             cfg["message_log"] = channel.id
             saved = save_guild_config(interaction.guild.id)
+            features = self.bot.get_cog("FeaturesCog")
+            if features is not None:
+                asyncio.ensure_future(features.msglog_backfill_guild(interaction.guild))     # reads the recent messages in the background
             embed = embed_ok("Message Log On", f"Edited and deleted messages will be logged in {channel.mention}.")
             embed.add_field(name="Logged", value="`Edited messages`\n`Deleted messages`", inline=False)
-            embed.add_field(name="Note", value="Messages sent before the bot started may show as `Unknown`.", inline=False)
+            embed.add_field(name="Note", value="I am reading the latest messages of every channel I can see, so messages sent before now are logged too. "
+                                               "Older ones, or ones sent while I was offline, show as `Unknown`.", inline=False)
         if not saved:
             embed.add_field(name="Warning", value="The database could not be reached. This only lasts until the bot restarts.", inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
