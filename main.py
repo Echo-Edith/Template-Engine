@@ -1,4 +1,5 @@
 import os
+import secrets
 import asyncio
 import threading
 from flask import Flask, jsonify
@@ -13,7 +14,9 @@ import time
 
 healthlog.install()   # keeps the last error lines for the Owner Panel's Bot health tab
 
-SECRET_KEY = os.environ.get("SESSION_SECRET", "template_engine_secret_key_1337").strip()
+# This small web app only answers the health check and the wake-up knock and keeps no logins, so a random key is enough.
+# (The website in keep_alive.py does keep logins: set SESSION_SECRET there, and use the same value here.)
+SECRET_KEY = os.environ.get("SESSION_SECRET", "").strip() or secrets.token_hex(32)
 
 web_app = Flask(__name__)
 web_app.secret_key = SECRET_KEY

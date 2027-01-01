@@ -220,3 +220,6 @@ __marimo__/
 # Test output (screenshots and generated pages)
 tests/browser/_out/
 tests/backend/_out/
+
+# Node
+node_modules/
