@@ -42,7 +42,7 @@ tests/             every test, with one command to run them
 
 ## Setting it up
 
-You need Python 3.12 or newer (the tests ran on 3.12 and 3.13), a MongoDB database and a Discord application with a bot.
+You need Python 3.11 or newer (Render runs the bot on 3.11, the tests ran on 3.12 and 3.13), a MongoDB database and a Discord application with a bot.
 
 ```
 pip install -r requirements.txt

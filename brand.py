@@ -216,6 +216,23 @@ def install_discord_hooks():
 _ORIG = {}   # slash command texts as they are written in the code
 
 
+def _is_locale(value) -> bool:
+    """discord.py 2.7 keeps the texts of parameters and choices as locale_str objects (text plus translation data), not plain str."""
+    return hasattr(value, "message") and hasattr(value, "extras") and not isinstance(value, str)
+
+
+def _rebranded(original, cfg: dict):
+    """The text with the current brand, cut to Discord's 100 characters, in the same kind as the original (a locale_str stays one)."""
+    text = apply(original.message if _is_locale(original) else original, cfg)
+    if not isinstance(text, str):
+        return original
+    text = text[:100]
+    if _is_locale(original):
+        from discord.app_commands import locale_str
+        return locale_str(text, **dict(original.extras))
+    return text
+
+
 def rebrand_tree(tree):
     """Changes the descriptions of the slash commands (they are saved at Discord when the tree is synced)."""
     cfg = get()
@@ -223,12 +240,12 @@ def rebrand_tree(tree):
         try:
             key = id(cmd)
             _ORIG.setdefault(("cmd", key), cmd.description)
-            cmd.description = apply(_ORIG[("cmd", key)], cfg)[:100]
+            cmd.description = _rebranded(_ORIG[("cmd", key)], cfg)
             for pname, param in (getattr(cmd, "_params", None) or {}).items():
                 _ORIG.setdefault(("p", key, pname), param.description)
-                param.description = apply(_ORIG[("p", key, pname)], cfg)[:100]
-                for ch in getattr(param, "choices", None) or []:
-                    _ORIG.setdefault(("c", key, pname, str(ch.value)), ch.name)
-                    ch.name = apply(_ORIG[("c", key, pname, str(ch.value))], cfg)[:100]
+                param.description = _rebranded(_ORIG[("p", key, pname)], cfg)
+                for i, ch in enumerate(getattr(param, "choices", None) or []):
+                    _ORIG.setdefault(("c", key, pname, i), ch.name)
+                    ch.name = _rebranded(_ORIG[("c", key, pname, i)], cfg)
         except Exception as e:
             print(f"[Brand Tree Error] {getattr(cmd, 'name', '?')}: {e}")
