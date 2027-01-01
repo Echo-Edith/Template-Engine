@@ -223,3 +223,4 @@ tests/backend/_out/
 
 # Node
 node_modules/
+tests/browser/shots/
