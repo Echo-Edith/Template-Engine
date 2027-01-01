@@ -7,6 +7,7 @@ import platform
 from collections import deque, OrderedDict
 import healthlog
 import bandwidth
+import loopwatch
 import json
 import random
 import io
@@ -5719,6 +5720,7 @@ MSGLOG_TEXT_MAX = 1000             # the log shows 900 characters, so no more is
 class FeaturesCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.watch = loopwatch.Watchdog()
         self._msglog_seen: "OrderedDict[int, dict]" = OrderedDict()
         self._msglog_running: set = set()
         bot.tree.interaction_check = blocked_check  # every slash command goes through the blacklist
@@ -5740,6 +5742,7 @@ class FeaturesCog(commands.Cog):
         self.owner_jobs_loop.start()
         bandwidth.register(self.scheduler_loop, 10, 60)
         self.bandwidth_loop.start()
+        self.watchdog_loop.start()
         asyncio.create_task(self._updates_dm_cleanup())
         self._msglog_boot = asyncio.create_task(self._msglog_backfill_all())
 
@@ -5755,9 +5758,25 @@ class FeaturesCog(commands.Cog):
         self.scheduler_loop.cancel()
         self.owner_jobs_loop.cancel()
         self.bandwidth_loop.cancel()
+        self.watchdog_loop.cancel()
         boot = getattr(self, "_msglog_boot", None)
         if boot is not None:
             boot.cancel()
+
+    # -------------------------------------------------------------
+    # WATCHDOG: starts a background task again when it crashed (discord.py never does that by itself)
+    # -------------------------------------------------------------
+    @tasks.loop(seconds=60)
+    async def watchdog_loop(self):
+        try:
+            for note in self.watch.check(loopwatch.loops_of(self.bot)):
+                print(f"[Watchdog] {note}")
+        except Exception as e:
+            print(f"[Watchdog Error] {e!r}")
+
+    @watchdog_loop.before_loop
+    async def _watchdog_wait(self):
+        await self.bot.wait_until_ready()
 
     # -------------------------------------------------------------
     # BANDWIDTH GUARD: measures the real outgoing traffic and slows background work before Render's monthly limit
@@ -5789,6 +5808,8 @@ class FeaturesCog(commands.Cog):
                 print(f"[Bandwidth] Background work is now set for level {bandwidth.NAMES[meter.level()]}.")
         except Exception as e:
             print(f"[Bandwidth Error] {e!r}")
+        for note in self.watch.check({"watchdog_loop": self.watchdog_loop}):          # the two loops look after each other
+            print(f"[Watchdog] {note}")
 
     @bandwidth_loop.before_loop
     async def _bandwidth_wait(self):

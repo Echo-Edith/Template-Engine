@@ -6,6 +6,7 @@ import discord
 from discord.ext import commands
 import brand
 import healthlog
+import errorreport
 import bandwidth   # starts counting the bot's outgoing traffic at once (see bandwidth.py)
 import wake
 import time
@@ -69,6 +70,7 @@ bot = commands.Bot(
 
 @bot.event
 async def setup_hook():
+    errorreport.install(bot)     # every failed command, button and form answers with the same short card
     try:
         # features must load first: commands.py imports helpers from it
         for ext in ("cogs.features", "cogs.commands", "cogs.guard", "cogs.antiraid"):

@@ -274,27 +274,33 @@ class GuardCog(commands.Cog):
             return
         now = time.monotonic()
         for cid, (gid, rule) in list(SLOW.items()):
-            ch = self.bot.get_channel(cid)
-            if not isinstance(ch, discord.TextChannel):
-                continue
-            state = SLOW_STATE.get(cid)
-            if state is None:
-                state = SLOW_STATE[cid] = G.SlowState(ch.slowmode_delay)
-            state.cur = ch.slowmode_delay          # always start from what the channel really has
-            dq = RATE.get(cid)
-            per_min = sum(1 for t in dq if now - t <= 60.0) if dq else 0
-            want = G.decide_slowmode(rule, state, per_min, now)
-            if want is None:
-                continue
             try:
-                await ch.edit(slowmode_delay=want, reason=f"Smart slowmode: {per_min} messages in the last minute")
-                G.note_edit(state, want, now)
-            except discord.Forbidden:
-                state.blocked_until = now + 600
-                _warn("Smart Slowmode", cid, f"I cannot change the slowmode of #{ch.name}. Give me Manage Channels.")
-            except discord.HTTPException as e:
-                state.blocked_until = now + 120
-                _warn("Smart Slowmode", cid, f"change failed in #{ch.name}: {e}")
+                await self._slow_one(cid, gid, rule, now)
+            except Exception as e:                # one broken channel must never stop the others (a stopped loop does not restart by itself)
+                print(f"[Smart Slowmode Error] channel {cid}: {e!r}")
+
+    async def _slow_one(self, cid, gid, rule, now):
+        ch = self.bot.get_channel(cid)
+        if not isinstance(ch, discord.TextChannel):
+            return
+        state = SLOW_STATE.get(cid)
+        if state is None:
+            state = SLOW_STATE[cid] = G.SlowState(ch.slowmode_delay)
+        state.cur = ch.slowmode_delay          # always start from what the channel really has
+        dq = RATE.get(cid)
+        per_min = sum(1 for t in dq if now - t <= 60.0) if dq else 0
+        want = G.decide_slowmode(rule, state, per_min, now)
+        if want is None:
+            return
+        try:
+            await ch.edit(slowmode_delay=want, reason=f"Smart slowmode: {per_min} messages in the last minute")
+            G.note_edit(state, want, now)
+        except discord.Forbidden:
+            state.blocked_until = now + 600
+            _warn("Smart Slowmode", cid, f"I cannot change the slowmode of #{ch.name}. Give me Manage Channels.")
+        except discord.HTTPException as e:
+            state.blocked_until = now + 120
+            _warn("Smart Slowmode", cid, f"change failed in #{ch.name}: {e}")
 
     @slow_loop.before_loop
     async def _slow_wait(self):

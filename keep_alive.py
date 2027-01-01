@@ -498,6 +498,24 @@ def build_wizard_layout(answers: dict) -> dict:
     return {"server_name": name, "description": desc, "roles": role_list, "categories": cats}
 
 
+@app.errorhandler(Exception)
+def _any_error(e):
+    """A crash in a route answers with a short message and a reference (the full error goes to the log), never with a stack trace.
+    The website's scripts read JSON from every /api/ address, so those answers are JSON too."""
+    from werkzeug.exceptions import HTTPException
+    wants_json = request.path.startswith("/api/")
+    if isinstance(e, HTTPException):
+        if wants_json:
+            return jsonify({"success": False, "error": e.description or e.name}), e.code
+        return e
+    ref = secrets.token_hex(3)
+    print(f"[Website Error] ref={ref} {request.method} {request.path} {type(e).__name__}: {str(e)[:200]}")
+    msg = f"Something went wrong on our side. Try again. If it keeps happening, tell the owner this reference: {ref}"
+    if wants_json:
+        return jsonify({"success": False, "error": msg, "ref": ref}), 500
+    return msg, 500
+
+
 @app.route("/api/wizard", methods=["POST"])
 def api_wizard():
     user = session.get("user")

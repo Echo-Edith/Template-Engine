@@ -1,5 +1,6 @@
 import os
 import bandwidth
+import errorreport
 import re
 import json
 import uuid
@@ -1501,26 +1502,7 @@ class CommandsCog(commands.Cog):
         return False
 
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        # The owner check already replied to the user, so ignore that failure quietly.
-        if isinstance(error, app_commands.CheckFailure):
-            return
-        if isinstance(error, app_commands.CommandOnCooldown):
-            cooldown_embed = embed_err("Slow Down", f"Try again in `{error.retry_after:.1f}s`.")
-            try:
-                await interaction.response.send_message(embed=cooldown_embed, ephemeral=True)
-            except Exception:
-                pass
-            return
-        print(f"[App Command Error] {error}")
-        # Tell the user instead of leaving them with "application did not respond"
-        embed = embed_err("Command Failed", f"Something went wrong:\n`{str(error)[:500]}`")
-        try:
-            if interaction.response.is_done():
-                await interaction.followup.send(embed=embed, ephemeral=True)
-            else:
-                await interaction.response.send_message(embed=embed, ephemeral=True)
-        except Exception:
-            pass
+        await errorreport.report(interaction, error, "Command")      # the same short card for every command (see errorreport.py)
 
     set_group = app_commands.Group(name="set", description="Owner setup tools: points and promo codes.")
 
