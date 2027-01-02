@@ -1684,6 +1684,12 @@ def api_ticketdash_server():
     if isinstance(w.get("dm"), str):
         welcome["dm"] = w["dm"][:1000]
     params = {"guild_id": gid, "welcome": welcome}
+    ml = data.get("messagelog") if isinstance(data.get("messagelog"), dict) else None
+    if ml is not None:
+        log = {"on": bool(ml.get("on")), "channel": _dash_spec(ml.get("channel"), parent=True)}
+        if log["on"] and not log["channel"]:
+            return jsonify({"success": False, "error": "Choose the channel for the message log, or turn it off."}), 400
+        params["messagelog"] = log
     if isinstance(data.get("autoroles"), list):
         params["autoroles"] = [x for x in (_dash_gid(r) for r in data["autoroles"][:25]) if x]
     pn = data.get("panel") if isinstance(data.get("panel"), dict) else {}

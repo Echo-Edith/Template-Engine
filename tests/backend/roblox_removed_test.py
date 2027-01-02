@@ -29,5 +29,5 @@ for kind in ("verification", "unsync", "nope"):
 assert "Ticket panel" in asyncio.run(go("ticket")) and len(ch.sent) == 1
 assert K.OWNER_JOB_SPECS["panel"] == {"kind", "channel_id"}
 html = pathlib.Path("templates/index.html").read_text()
-assert "Roblox Verification" not in html and "Roblox Un-Sync" not in html and "ownPanel('ticket')" in html
+assert "Roblox Verification" not in html and "Roblox Un-Sync" not in html and "tdSaveAm()" in html and "ownPanel('ticket')" not in html
 print("ROBLOX REMOVAL TESTS PASSED")

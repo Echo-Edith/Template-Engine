@@ -4845,6 +4845,8 @@ def _dash_server_view(guild: discord.Guild) -> dict:
         e = cfg.get(kind) or {}
         out[kind] = {"on": bool(e.get("enabled", True)) and bool(e.get("channel_id")), "channel_id": str(e.get("channel_id") or ""),
                      "message": str(e.get("message") or DEFAULT_GREETINGS[kind])}
+    log_ch = guild.get_channel(int(cfg.get("message_log") or 0))
+    out["msglog"] = {"on": log_ch is not None, "channel_id": str(log_ch.id) if log_ch is not None else ""}
     for pid, pn in (cfg.get("role_panels") or {}).items():
         out["panels"].append({"id": pid, "title": pn.get("title", ""), "mode": pn.get("mode", "toggle"), "channel_id": str(pn.get("channel_id") or ""),
                               "roles": [{"id": str(r["id"]), "label": r.get("label", "")} for r in pn.get("roles", [])]})
@@ -4856,8 +4858,8 @@ def _dash_server_view(guild: discord.Guild) -> dict:
     return out
 
 
-async def _dash_text_channel(guild: discord.Guild, spec: dict, label: str, why: str, done: List[str]) -> discord.TextChannel:
-    """An existing text channel, or a new read-only one (in an existing, new or no category)."""
+async def _dash_text_channel(guild: discord.Guild, spec: dict, label: str, why: str, done: List[str], private: bool = False) -> discord.TextChannel:
+    """An existing text channel, or a new read-only one (in an existing, new or no category). A private one is hidden from @everyone."""
     me = guild.me
     if spec.get("mode") == "existing":
         raw = str(spec.get("id", "")).strip()
@@ -4882,7 +4884,7 @@ async def _dash_text_channel(guild: discord.Guild, spec: dict, label: str, why: 
     elif parent_s.get("mode") == "new":
         parent = await guild.create_category(_dash_name(parent_s.get("name"), "Welcome", 100), reason=why)
         done.append(f"created category {parent.name}")
-    overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True),
+    overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=not private, send_messages=False, read_message_history=not private),
                   me: discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True)}
     ch = await guild.create_text_channel(_dash_name(spec.get("name"), "welcome", 90, channel=True), category=parent, overwrites=overwrites, reason=why)
     done.append(f"created channel #{ch.name}")
@@ -4895,6 +4897,7 @@ async def _dash_server_apply(bot, p: dict, by: str) -> str:
     why = f"Server dashboard (requested by {by})"
     cfg = get_guild_config(guild.id)
     done: List[str] = []
+    start_backfill = False
 
     def spec(v) -> dict:
         return v if isinstance(v, dict) else {}
@@ -4984,6 +4987,19 @@ async def _dash_server_apply(bot, p: dict, by: str) -> str:
         if isinstance(p.get("automod"), dict):
             from cogs import guard
             done += await guard.dash_apply(guild, p["automod"], why)
+
+        # 5. message log: where edited and deleted messages are written down
+        if isinstance(p.get("messagelog"), dict):
+            ml = p["messagelog"]
+            if ml.get("on"):
+                ch = await _dash_text_channel(guild, spec(ml.get("channel")), "message log channel", why, done, private=True)
+                if cfg.get("message_log") != ch.id:
+                    start_backfill = True
+                cfg["message_log"] = ch.id
+                done.append(f"message log is on in #{ch.name}")
+            elif cfg.get("message_log"):
+                cfg.pop("message_log", None)
+                done.append("message log is off")
     except discord.Forbidden:
         save_guild_config(guild.id)
         raise ValueError("Discord refused. Check my role is high enough and has Manage Channels. Done so far: " + ("; ".join(done) or "nothing"))
@@ -4993,6 +5009,8 @@ async def _dash_server_apply(bot, p: dict, by: str) -> str:
             raise ValueError(f"{e} Already done: " + "; ".join(done))
         raise
     saved = await asyncio.to_thread(save_guild_config, guild.id)
+    if start_backfill:
+        _start_msglog_backfill(bot, guild)            # read recent messages so the first edits and deletes show their text
     text = "; ".join(done) or "Nothing changed"
     summary = f"Saved for {guild.name}. " + text[:1].upper() + text[1:] + "."
     if not saved:

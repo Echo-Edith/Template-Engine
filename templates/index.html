@@ -1472,7 +1472,13 @@ body.tos-locked { overflow: hidden; }
 <button type="button" class="btn-glass btn-secondary-link" onclick="amAdd('slow')"><i class="fa-solid fa-plus"></i> Add a channel</button>
 <div class="td-hint" id="td-am-swarn" style="display:none;margin-top:8px;"></div>
 </div>
-<button class="btn-glass" id="td-am-btn" onclick="tdSaveAm()"><i class="fa-solid fa-floppy-disk"></i> Save auto mod</button>
+<div class="editor-card">
+<div class="label-heading">Message log</div>
+<div class="td-hint" style="margin:0 0 8px;">Writes down every message that is edited or deleted, with who wrote it and what it said. It also knows messages sent before the bot last started, as long as they are among the latest 100 in their channel. A new log channel is hidden from everyone except people who can see all channels.</div>
+<label class="td-chk"><input type="checkbox" id="td-ml-on" onchange="tdMlSync()"> Log edited and deleted messages</label>
+<div id="td-ml-box"><div id="td-pick-ml"></div></div>
+</div>
+<button class="btn-glass" id="td-am-btn" onclick="tdSaveAm()"><i class="fa-solid fa-floppy-disk"></i> Save</button>
 <div class="td-msg" id="td-am-msg" role="status"></div>
 </div>
 
@@ -1670,7 +1676,6 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 </div>
 <div class="own-tabs" id="own-tabs" hidden>
 <button class="btn-glass on" data-group="home" data-tab="overview">Overview</button>
-<button class="btn-glass btn-secondary-link" data-group="bot" data-tab="panels" hidden>Server tools</button>
 <button class="btn-glass btn-secondary-link" data-group="bot" data-tab="servers" hidden>Servers</button>
 <button class="btn-glass btn-secondary-link" data-group="bot" data-tab="antiraid" hidden>Anti-raid</button>
 <button class="btn-glass btn-secondary-link" data-group="bot" data-tab="events" hidden>Events</button>
@@ -1717,31 +1722,6 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 <p class="own-note" id="own-h-note"></p>
 <p class="own-note">Join time: how long invited people have to press Join. Start wait: the time between everyone joining and the result, when anyone can use /snitch. Rest time: how long a person must wait before the next heist. New heists use the new times within about 10 seconds.</p></div>
 </div>
-<div class="own-sec" id="own-panels">
-<div class="editor-card"><div class="label-heading">Server</div>
-<select class="form-control" id="own-guild" onchange="ownFillGuild()"></select>
-<p class="own-note" id="own-guild-note"></p></div>
-<div class="editor-card"><div class="label-heading">Post a panel (embed with buttons)</div>
-<select class="form-control" id="own-panel-ch"></select>
-<div class="own-row">
-<button class="btn-glass" onclick="ownPanel('ticket')">Ticket Buttons</button></div></div>
-<div class="editor-card"><div class="label-heading">Ticket setup</div>
-<select class="form-control" id="own-t-cat"></select>
-<select class="form-control" id="own-t-role" style="margin-top:8px;"></select>
-<select class="form-control" id="own-t-log" style="margin-top:8px;"></select>
-<select class="form-control" id="own-t-panel" style="margin-top:8px;"></select>
-<div class="own-row"><button class="btn-glass" onclick="ownTicketSetup()">Save and post panel</button></div>
-<p class="own-note">Category, staff role and transcript channel are saved. A panel is posted if you choose a panel channel.</p></div>
-<div class="editor-card"><div class="label-heading">Greeting (join / leave)</div>
-<div class="own-row"><select class="form-control" id="own-g-kind"><option value="join">Join (new member)</option><option value="leave">Leave (member left)</option></select>
-<select class="form-control" id="own-g-ch"></select></div>
-<textarea class="form-control" id="own-g-msg" rows="3" maxlength="1500" placeholder="{user} {username} {server} {count} {id}. Empty = keep the old or default message."></textarea>
-<div class="own-row"><label style="flex:0 0 auto;"><input type="checkbox" id="own-g-on" checked> On</label><button class="btn-glass" onclick="ownGreeting()">Save greeting</button></div></div>
-<div class="editor-card"><div class="label-heading">Message log</div>
-<select class="form-control" id="own-ml-ch"></select>
-<div class="own-row"><label style="flex:0 0 auto;"><input type="checkbox" id="own-ml-on" checked> On</label><button class="btn-glass" onclick="ownMsgLog()">Save message log</button></div></div>
-</div>
-
 <div class="own-sec" id="own-staff">
 <div class="editor-card">
 <div class="label-heading">Servers staff can moderate</div>
@@ -3224,7 +3204,16 @@ function amStepName(sec) {
     if (sec < 3600) return (sec / 60) + (sec === 60 ? ' minute' : ' minutes');
     return (sec / 3600) + (sec === 3600 ? ' hour' : ' hours');
 }
+function tdMlSync() { document.getElementById('td-ml-box').style.display = document.getElementById('td-ml-on').checked ? '' : 'none'; }
+function tdMlLoad() {
+    const s = TD.scan, m = (s.server || {}).msglog || {};
+    tdPicker('ml', 'Channel for the log', s.channels, m.channel_id, i => '#' + i.name + (i.category_id ? ' (' + ((s.categories.find(x => x.id === i.category_id) || {}).name || '') + ')' : ''), true, 'message-log');
+    document.getElementById('td-ml-parname').value = 'Logs';
+    document.getElementById('td-ml-on').checked = !!m.on;
+    tdMlSync();
+}
 function amLoad() {
+    tdMlLoad();
     const a = (TD.scan.server || {}).automod || {};
     AM.kinds = a.kinds || []; AM.steps = a.steps || [0, 5, 10, 30, 60, 120, 300];
     AM.media = (a.mediaonly || []).map(r => Object.assign({}, r)); AM.slow = (a.slowmode || []).map(r => Object.assign({}, r));
@@ -3305,7 +3294,8 @@ async function tdSaveAm() {
     amSync();
     const bad = amCheck(); if (bad) { tdMsg(bad, 'err', 'td-am-msg'); return; }
     const body = {guild_id: TD.gid, automod: {mediaonly: AM.media.map(r => ({channel_id: r.channel_id, kinds: r.kinds, caption: r.caption, notice: r.notice, exempt_mods: r.exempt_mods, exempt_roles: r.exempt_roles, enabled: r.enabled})),
-        slowmode: AM.slow.map(r => ({channel_id: r.channel_id, min: r.min, max: r.max, low: r.low, high: r.high, enabled: r.enabled}))}};
+        slowmode: AM.slow.map(r => ({channel_id: r.channel_id, min: r.min, max: r.max, low: r.low, high: r.high, enabled: r.enabled}))},
+        messagelog: {on: document.getElementById('td-ml-on').checked, channel: tdRead('ml', true)}};
     TD.busy = true; const btn = document.getElementById('td-am-btn'); btn.disabled = true;
     tdMsg('Saving...', '', 'td-am-msg');
     try {
@@ -5579,28 +5569,10 @@ function ownTab(name) {
 }
 document.querySelectorAll('#own-tabs button').forEach(b => b.addEventListener('click', () => ownTab(b.dataset.tab)));
 document.querySelectorAll('#own-groups button').forEach(b => b.addEventListener('click', () => { const g = b.dataset.group; ownTab(OWN_LAST[g] || document.querySelector('#own-tabs button[data-group="' + g + '"]').dataset.tab); }));
-function ownOpts(list, empty) {
-    return '<option value="">' + empty + '</option>' + list.map(x => '<option value="' + x.id + '">' + escapeHtml(x.name) + '</option>').join('');
-}
-function ownGuild() { return OWN.guilds.find(g => g.id === document.getElementById('own-guild').value) || null; }
-function ownFillGuild() {
-    const g = ownGuild();
-    const ch = g ? g.channels : [], cats = g ? g.categories : [], roles = g ? g.roles : [];
-    const chOpts = ownOpts(ch.map(c => ({id: c.id, name: '#' + c.name})), 'Choose a channel');
-    ['own-panel-ch', 'own-g-ch', 'own-ml-ch'].forEach(id => document.getElementById(id).innerHTML = chOpts);
-    document.getElementById('own-t-cat').innerHTML = ownOpts(cats, 'Ticket category');
-    document.getElementById('own-t-role').innerHTML = ownOpts(roles, 'Staff role');
-    document.getElementById('own-t-log').innerHTML = ownOpts(ch.map(c => ({id: c.id, name: '#' + c.name})), 'Transcript channel');
-    document.getElementById('own-t-panel').innerHTML = ownOpts(ch.map(c => ({id: c.id, name: '#' + c.name})), 'Panel channel (optional)');
-}
 async function ownRefresh() {
     const o = await ownApi('/api/owner/overview');
     if (o.error) { ownMsg(o.error, false); return; }
     OWN.guilds = o.guilds || [];
-    const sel = document.getElementById('own-guild'), keep = sel.value;
-    sel.innerHTML = ownOpts(OWN.guilds, OWN.guilds.length ? 'Choose a server' : 'No server data yet (is the bot online?)');
-    if (keep) sel.value = keep;
-    ownFillGuild();
     ownRenderServers();
     const c = o.counts || {};
     document.getElementById('own-status').innerHTML =
@@ -5697,28 +5669,6 @@ async function ownDesignSave() {
 function ownFree(on) { ownJob('free', {on}); }
 function ownLimit(key, id) { ownJob('limit', {key, value: parseInt(document.getElementById(id).value, 10)}); }
 function ownTheme() { ownJob('theme', {theme: document.getElementById('own-theme').value}); }
-function ownPanel(kind) {
-    const ch = document.getElementById('own-panel-ch').value;
-    if (!ch) { ownMsg('Choose a server and a channel first.', false); return; }
-    ownJob('panel', {kind, channel_id: ch});
-}
-function ownTicketSetup() {
-    const v = id => document.getElementById(id).value;
-    if (!v('own-t-cat') || !v('own-t-role') || !v('own-t-log')) { ownMsg('Choose the category, the staff role and the transcript channel.', false); return; }
-    ownJob('ticket_setup', {category_id: v('own-t-cat'), staff_role_id: v('own-t-role'), log_channel_id: v('own-t-log'), channel_id: v('own-t-panel')});
-}
-function ownGreeting() {
-    const g = ownGuild();
-    if (!g) { ownMsg('Choose a server first.', false); return; }
-    ownJob('greeting', {guild_id: g.id, kind: document.getElementById('own-g-kind').value, channel_id: document.getElementById('own-g-ch').value,
-        message: document.getElementById('own-g-msg').value, enabled: document.getElementById('own-g-on').checked});
-}
-function ownMsgLog() {
-    const g = ownGuild(), on = document.getElementById('own-ml-on').checked;
-    if (!g) { ownMsg('Choose a server first.', false); return; }
-    if (on && !document.getElementById('own-ml-ch').value) { ownMsg('Choose a channel.', false); return; }
-    ownJob('messagelog', {guild_id: g.id, channel_id: document.getElementById('own-ml-ch').value, enabled: on});
-}
 function ownCodeCreate() {
     const v = id => document.getElementById(id).value;
     ownJob('promo_create', {code: v('own-c-code'), points: parseInt(v('own-c-pts') || '0', 10), premium_days: parseInt(v('own-c-days') || '0', 10),

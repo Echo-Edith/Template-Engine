@@ -20,12 +20,12 @@ def page_for():
     html = html.replace("fetch('/api/", "fetch('http://mock/api/").replace("fetch(url, opt)", "fetch(url.startsWith('/') ? 'http://mock' + url : url, opt)")
     p = SP / "nav_owner.html"; p.write_text(html); return "file://" + str(p)
 
-GROUPS = {"home": ["overview"], "bot": ["panels", "servers", "antiraid", "events", "health"], "members": ["users", "blocked", "security", "codes", "staff", "partners"], "website": ["updates", "shop", "rules", "rebrand"]}
+GROUPS = {"home": ["overview"], "bot": ["servers", "antiraid", "events", "health"], "members": ["users", "blocked", "security", "codes", "staff", "partners"], "website": ["updates", "shop", "rules", "rebrand"]}
 WHERE = {  # card heading -> the tab it must live in (exactly once on the page)
     "Status": "overview", "Maintenance mode": "overview", "Recent actions": "overview",
     "Trivia event": "events", "Heist times": "events",
     "Build price": "rules", "Free limits (0 = no limit)": "rules", "Submission limit": "rules", "Terms of Service": "rules",
-    "Website theme": "rebrand", "TE Premium roles": "users", "People with premium": "users", "Post a panel (embed with buttons)": "panels",
+    "Website theme": "rebrand", "TE Premium roles": "users", "People with premium": "users",
     "Sales": "shop", "Publish an update": "updates", "Find a user": "users"}
 IDS = ["own-status", "own-maint-text", "own-free-text", "own-lim-ai", "own-lim-bw", "own-tr-on", "own-tr-ch", "own-h-wait", "own-h-run", "own-h-cd", "own-theme", "own-jobs", "up-title", "rl-max"]
 with sync_playwright() as pw:
@@ -64,6 +64,10 @@ with sync_playwright() as pw:
         for heading, tab in WHERE.items():
             where = pg.evaluate("""(h) => [...document.querySelectorAll('.own-sec')].filter(s => [...s.querySelectorAll('.label-heading')].some(e => e.textContent.trim() === h)).map(s => s.id)""", heading)
             assert where == ["own-" + tab], (heading, where)
+        # the server tools moved to the public Server page, so none of them may be left in the Owner Panel
+        for gone in ("Post a panel (embed with buttons)", "Ticket setup", "Greeting (join / leave)", "Message log"):
+            assert pg.evaluate("""(h) => [...document.querySelectorAll('.own-sec .label-heading')].filter(e => e.textContent.trim() === h).length""", gone) == 0, ("still in the Owner Panel", gone)
+        assert pg.locator('#own-tabs button[data-tab="panels"]').count() == 0 and pg.locator("#own-panels").count() == 0
         for i in IDS: assert pg.locator("#" + i).count() == 1, i
         # the events tab loads the heist times
         SEEN.clear(); pg.evaluate("ownTab('events')"); pg.wait_for_timeout(300); assert any("heist" in x for x in SEEN), SEEN

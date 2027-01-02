@@ -78,6 +78,22 @@ assert c.post("/api/ticketdash/server", json={"guild_id": A, "panel": {"post": T
 assert c.post("/api/ticketdash/server", json={**good, "guild_id": B}).status_code == 403
 assert app.test_client().post("/api/ticketdash/server", json=good).status_code == 401
 K.db_owner_jobs.delete_many({})
+
+# message log through the same route: anyone who administers the server, never another server, and it must name a channel
+ml_new = {"on": True, "channel": {"mode": "new", "name": "m" * 300, "parent": {"mode": "new", "name": "Logs"}, "extra": 1}}
+r = c.post("/api/ticketdash/server", json={"guild_id": A, "messagelog": ml_new}); assert r.status_code == 200, r.get_data()
+p = K.db_owner_jobs.find_one({"type": "server_apply"})["params"]
+assert p["messagelog"]["on"] is True and len(p["messagelog"]["channel"]["name"]) == 100 and "extra" not in p["messagelog"]["channel"], p["messagelog"]
+assert p["messagelog"]["channel"]["parent"]["mode"] == "new" and p["guild_id"] == A
+K.db_owner_jobs.delete_many({})
+assert c.post("/api/ticketdash/server", json={"guild_id": A, "messagelog": {"on": True}}).status_code == 400                      # on, but no channel
+assert c.post("/api/ticketdash/server", json={"guild_id": A, "messagelog": {"on": True, "channel": {"mode": "bogus"}}}).status_code == 400
+r = c.post("/api/ticketdash/server", json={"guild_id": A, "messagelog": {"on": False, "channel": {}}}); assert r.status_code == 200
+assert K.db_owner_jobs.find_one({"type": "server_apply"})["params"]["messagelog"] == {"on": False, "channel": {}}
+assert c.post("/api/ticketdash/server", json={"guild_id": B, "messagelog": ml_new}).status_code == 403
+assert app.test_client().post("/api/ticketdash/server", json={"guild_id": A, "messagelog": ml_new}).status_code == 401
+K.db_owner_jobs.delete_many({})
+print("message log route OK")
 print("server route OK")
 
 # sign-in saves only servers where the person is Administrator or owner

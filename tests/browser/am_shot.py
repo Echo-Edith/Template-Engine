@@ -7,6 +7,7 @@ CHROME = _os.environ.get("CHROME_PATH") or _sh.which("google-chrome") or _sh.whi
 import sys, json, re, pathlib
 src = open(str(HERE / "dash_shot.py")).read().split("with sync_playwright() as pw:")[0]
 exec(src)
+SCAN["server"]["msglog"] = {"on": True, "channel_id": "21"}
 SCAN["server"]["automod"] = {"mediaonly": [{"channel_id": "20", "kinds": ["image", "video"], "caption": True, "notice": True, "exempt_mods": True, "exempt_roles": ["31"], "enabled": True}, {"channel_id": "999", "kinds": ["audio"], "caption": False, "notice": False, "exempt_mods": False, "exempt_roles": [], "enabled": False}],
     "slowmode": [{"channel_id": "22", "min": 0, "max": 60, "low": 8, "high": 40, "orig": 5, "current": 10, "enabled": True}],
     "kinds": [{"id": k, "name": n} for k, n in [("image", "Images and GIFs"), ("video", "Videos"), ("audio", "Audio"), ("file", "Other files"), ("sticker", "Stickers"), ("link", "Any link")]],
@@ -33,6 +34,11 @@ with sync_playwright() as pw:
         assert pg.locator("#td-am-mwarn").is_visible() and not pg.locator("#td-am-swarn").is_visible(), "only the missing permission is warned about"
         s0 = pg.locator("#td-am-slow .am-rule").nth(0)
         assert s0.locator(".am-min").input_value() == "0" and s0.locator(".am-max").input_value() == "60" and "Slowmode right now: 10 seconds" in s0.inner_text() and "it was 5 seconds" in s0.inner_text()
+        # message log card: shows what the server has now
+        assert pg.locator("#td-am .label-heading", has_text="Message log").count() == 1
+        assert pg.locator("#td-ml-on").is_checked() and pg.locator("#td-ml-box").is_visible()
+        assert pg.locator("#td-ml-sel").input_value() == "21" and not pg.locator("#td-ml-name").is_visible() and not pg.locator("#td-ml-where").is_visible()
+        assert pg.locator("#td-ml-sel option[value=new]").inner_text() == "Create a new one" and pg.locator("#td-ml-parname").input_value() == "Logs"
         pg.screenshot(path=str(SP / f"am_{name}_1.png"), full_page=True)
         # validation messages
         pg.click("#td-am-media .am-rule >> nth=1 >> text=Remove"); pg.wait_for_timeout(150)
@@ -52,6 +58,13 @@ with sync_playwright() as pw:
         sl.nth(1).locator(".am-high").fill("60"); sl.nth(1).locator(".am-max").select_option("300"); sl.nth(1).locator(".am-min").select_option("5")
         assert pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "no sideways scroll"
         pg.screenshot(path=str(SP / f"am_{name}_2.png"), full_page=True)
+        # turn the log off: the picker hides; turn it on with a new channel in a new category
+        pg.locator("#td-ml-on").uncheck(); assert not pg.locator("#td-ml-box").is_visible()
+        pg.locator("#td-ml-on").check(); pg.locator("#td-ml-sel").select_option("new")
+        assert pg.locator("#td-ml-name").is_visible() and pg.locator("#td-ml-where").is_visible()
+        pg.locator("#td-ml-name").fill("audit-log"); pg.locator("#td-ml-par").select_option("new"); pg.locator("#td-ml-parname").fill("Staff logs")
+        assert pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "no sideways scroll with the log card open"
+        pg.screenshot(path=str(SP / f"am_{name}_3.png"), full_page=True)
         pg.click("#td-am-btn"); pg.wait_for_timeout(5400)
         body = json.loads([c for c in calls if c[0] == "BODY" and "/server" in c[1]][-1][1].split(" ", 1)[1])
         am = body["automod"]
@@ -61,6 +74,11 @@ with sync_playwright() as pw:
         assert am["slowmode"] == [{"channel_id": "22", "min": 0, "max": 60, "low": 8, "high": 40, "enabled": True}, {"channel_id": "21", "min": 5, "max": 300, "low": 30, "high": 60, "enabled": True}], am["slowmode"]
         assert "ready" in pg.inner_text("#td-am-msg") or "Tickets" in pg.inner_text("#td-am-msg") or pg.inner_text("#td-am-msg")
         assert pg.locator("#td-am").is_visible(), "stays on the Auto mod tab after saving"
+        assert body["messagelog"] == {"on": True, "channel": {"mode": "new", "name": "audit-log", "parent": {"mode": "new", "name": "Staff logs"}}}, body["messagelog"]
+        # switched off: only the switch is sent and the channel part is ignored by the bot
+        calls.clear(); pg.locator("#td-ml-on").uncheck(); pg.click("#td-am-btn"); pg.wait_for_timeout(5400)
+        body = json.loads([c for c in calls if c[0] == "BODY" and "/server" in c[1]][-1][1].split(" ", 1)[1])
+        assert body["messagelog"]["on"] is False, body["messagelog"]
         real = [e for e in errors if "reading 'wait'" not in e]; assert not real, real
         print(name, "OK")
     b.close()
