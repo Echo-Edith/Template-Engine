@@ -20,10 +20,10 @@ with sync_playwright() as pw:
             pg.goto(render(user=True, **kw)); pg.wait_for_timeout(500)
             info = pg.evaluate("""() => { const q = s => document.querySelector(s); const cs = (e, p) => e ? getComputedStyle(e)[p] : null;
               return {tier: document.documentElement.dataset.tier, badge: q('.premium-badge') ? q('.premium-badge').innerText.trim() : null, badgeBg: cs(q('.premium-badge'), 'backgroundColor'),
-                btnBg: cs(q('#verify-continue-btn'), 'backgroundImage'), panelBorder: cs(q('#panel-wrapper'), 'boxShadow'), cardBorder: cs(q('.user-auth-card'), 'borderLeftColor'),
+                btnBg: cs(q('#verify-continue-btn'), 'backgroundImage'), panelBorder: cs(q('#panel-wrapper'), 'boxShadow'), cardBorder: cs(q('.lp-me'), 'borderLeftColor'),
                 avatarBorder: cs(q('.user-avatar'), 'borderTopColor')} }""")
             out[(name, dev)] = info
-            if dev == "phone": pg.locator(".user-auth-card").screenshot(path=f"{SP}/tier_{name}_card.png")
+            if dev == "phone": pg.locator(".lp-me").screenshot(path=f"{SP}/tier_{name}_card.png")
             pg.screenshot(path=f"{SP}/tier_{name}_{dev}.png")
             assert pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (name, dev, "sideways")
             ctx.close()

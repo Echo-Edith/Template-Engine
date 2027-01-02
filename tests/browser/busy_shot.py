@@ -9,9 +9,9 @@ src = open(str(HERE / "preview.py")).read()
 exec(src.split("CARDS = ")[0])
 sys.path.insert(0, str(ROOT))
 SETUP = """
-const host = document.createElement('div'); host.id = 'busy-host'; host.style.cssText = 'display:flex;gap:10px;width:100%;margin-top:12px';
+const host = document.createElement('div'); host.id = 'busy-host'; host.style.cssText = 'display:flex;gap:10px;position:fixed;left:23px;top:120px;width:calc(100% - 46px);z-index:5';   // fixed, so nothing on the page can move it
 host.innerHTML = '<button class="btn-glass btn-secondary-link" id="b-prev">Preview</button><button class="btn-glass" id="b-act">Buy</button><button class="btn-glass btn-secondary-link" id="b-fast">Quick</button>';
-document.querySelector('.page.active').appendChild(host);
+document.getElementById('panel-wrapper').appendChild(host);
 window.__slow = ms => b => { b.disabled = true; b.textContent = 'Saving your changes now...'; setTimeout(() => { b.disabled = false; b.textContent = b.dataset.label; }, ms); };
 for (const id of ['b-act', 'b-fast']) { const b = document.getElementById(id); b.dataset.label = b.textContent; }
 document.getElementById('b-act').addEventListener('click', e => window.__slow(900)(e.currentTarget));

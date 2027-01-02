@@ -14,6 +14,7 @@ from pymongo import MongoClient
 import ai_brain
 import shop_items
 import brand
+import sitelinks
 import wake
 import partners
 import designs
@@ -3442,6 +3443,35 @@ def api_owner_brand_save():
     return jsonify({"success": True, "brand": brand.get()})
 
 
+# ----- Public numbers for the landing page (cached 10 minutes) and the owner's support link -----
+@app.route("/api/public/stats")
+def api_public_stats():
+    data = sitelinks.public_stats(db_web_users, db_designs)
+    resp = jsonify({"success": bool(data), **(data or {})})
+    resp.headers["Cache-Control"] = "public, max-age=600"
+    return resp
+
+
+@app.route("/api/owner/links")
+@owner_only
+def api_owner_links():
+    return jsonify({"success": True, "support_url": sitelinks.get_support_url(db_settings)})
+
+
+@app.route("/api/owner/links", methods=["POST"])
+@owner_only
+def api_owner_links_save():
+    data = request.get_json(silent=True) or {}
+    try:
+        url, err = sitelinks.save_support_url(db_settings, data.get("support_url", ""))
+    except Exception as e:
+        print(f"[Site Links Save Error] {e}")
+        return jsonify({"success": False, "error": "Could not save. Please try again."}), 500
+    if err:
+        return jsonify({"success": False, "error": err}), 400
+    return jsonify({"success": True, "support_url": url})
+
+
 def sec_revoke_share(share_id: str):
     cfg = sec_config()
     if not cfg["triggers"]["share_abuse"]["on"]:
@@ -3801,6 +3831,7 @@ def index():
         skin=(_equipped(str(user["id"]))["skin"] if user and user.get("id") else ""),
         skin_css=shop_items.skin_css() + "\n" + shop_items.name_color_css(),
         free_mode=get_free_mode(),
+        support_url=sitelinks.get_support_url(db_settings),
         pending_share=pending_share,
         is_owner=bool(user and str(user.get('id', '')) in OWNER_IDS),
         tos_gate=not tos_accepted(include_owner=True),

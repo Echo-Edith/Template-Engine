@@ -44,7 +44,7 @@ def page(uid, name="x"):
 def info(h):
     tag = re.search(r'<html[^>]*data-tier="([^"]*)"', h).group(1)
     badge = re.search(r'<span class="premium-badge">(.*?)</span>', h, re.S)
-    return tag, re.sub(r"<[^>]+>", "", badge.group(1)).strip() if badge else None, "gold-theme" in re.search(r'<div id="panel-wrapper" class="([^"]*)"', h).group(1), "gold-card" in re.search(r'<div class="(user-auth-card[^"]*)"', h).group(1)
+    return tag, re.sub(r"<[^>]+>", "", badge.group(1)).strip() if badge else None, "gold-theme" in re.search(r'<div id="panel-wrapper" class="([^"]*)"', h).group(1), "gold-card" in re.search(r'<div class="(lp-me[^"]*)"', h).group(1)
 h, c = page("900"); assert info(h) == ("owner", "OWNER", True, True), info(h)
 assert "const IS_THEMED = true" in h and "const SITE_TIER = 'owner'" in h
 h, c = page("200"); assert info(h) == ("staff", "STAFF", True, True), info(h)

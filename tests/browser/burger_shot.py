@@ -22,11 +22,12 @@ with sync_playwright() as pw:
         assert pg.locator("#shell-burger").is_visible(), name
         assert not pg.locator("#shell-nav").is_visible(), (name, "drawer should be hidden")
         assert pg.evaluate("getComputedStyle(document.getElementById('shell-nav')).visibility") == "hidden"
-        nav = rect(pg, "#shell-nav"); assert nav["r"] <= 1, (name, "drawer parked off-screen", nav)
+        nav = rect(pg, "#shell-nav"); assert nav["l"] >= pg.evaluate("document.body.clientWidth") - 1, (name, "drawer parked off-screen, on the right", nav)
         card = rect(pg, "#panel-wrapper"); sw = pg.evaluate("document.body.getBoundingClientRect().right")
         left, right = card["l"], sw - card["r"]; assert abs(left - right) <= 2, (name, "card not centered", left, right)
-        bur = rect(pg, "#shell-burger")
-        assert bur["b"] <= card["t"] + 1 or bur["r"] <= card["l"] + 1, (name, "button overlaps the card", bur, card)
+        bur = rect(pg, "#shell-burger"); isl = rect(pg, "#site-island")
+        assert bur["t"] >= isl["t"] and bur["b"] <= isl["b"] and bur["r"] <= isl["r"] and bur["l"] > isl["l"] + isl["w"] / 2, (name, "the menu button belongs at the right end of the island", bur, isl)
+        assert rect(pg, ".lp-copy")["t"] >= isl["b"], (name, "the island covers the page", isl)
         foot = rect(pg, ".site-foot"); assert foot is None or foot["t"] >= card["b"] - 1 or foot["b"] <= card["t"], (name, "footer overlaps the card", foot, card)
         assert pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (name, "sideways")
         assert pg.get_attribute("#shell-burger", "aria-expanded") == "false"
@@ -44,14 +45,14 @@ with sync_playwright() as pw:
         pg.screenshot(path=f"{SP}/burger_{name}_open.png")
         assert pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (name, "sideways when open")
         # pick a page: menu closes, page changes
-        pg.click('#shell-nav [data-go="page-templates"]'); pg.wait_for_timeout(450)
+        pg.click('#shell-nav [data-go="page-templates"]'); pg.wait_for_function("getComputedStyle(document.getElementById('shell-nav')).visibility === 'hidden'", timeout=4000)   # a slow software renderer may need longer than the 0.3 s slide
         assert not pg.evaluate("document.documentElement.classList.contains('nav-open')") and not pg.locator("#shell-nav").is_visible()
         assert pg.evaluate("document.body.dataset.page") == "page-templates", pg.evaluate("document.body.dataset.page")
         pg.screenshot(path=f"{SP}/burger_{name}_closed.png")
         # Escape, the dark area and the button all close it, and focus goes back to the button
         pg.click("#shell-burger"); pg.wait_for_timeout(400); pg.keyboard.press("Escape"); pg.wait_for_timeout(400)
         assert not pg.evaluate("document.documentElement.classList.contains('nav-open')") and pg.evaluate("document.activeElement.id") == "shell-burger", (name, "escape")
-        pg.click("#shell-burger"); pg.wait_for_timeout(400); pg.mouse.click(w - 40, h // 2); pg.wait_for_timeout(400)
+        pg.click("#shell-burger"); pg.wait_for_timeout(400); pg.mouse.click(20, h // 2); pg.wait_for_timeout(400)
         assert not pg.evaluate("document.documentElement.classList.contains('nav-open')"), (name, "scrim click")
         pg.click("#shell-burger"); pg.wait_for_timeout(400); pg.click("#shell-burger"); pg.wait_for_timeout(400)
         assert not pg.evaluate("document.documentElement.classList.contains('nav-open')"), (name, "second click")
@@ -71,6 +72,7 @@ with sync_playwright() as pw:
     ctx = b.new_context(viewport={"width": 390, "height": 844}); pg = ctx.new_page()
     pg.route("**/*", lambda r: r.continue_() if r.request.url.startswith(("file://", "data:")) else r.abort())
     pg.goto(render(user=False)); pg.wait_for_timeout(400)
-    assert pg.locator("#shell-burger").count() == 0 and pg.locator("#shell-nav").count() == 0, "logged-out visitors get no menu"; ctx.close()
+    assert pg.locator("#shell-burger").is_visible() and pg.locator("#shell-nav a[href='/login']").count() == 1 and pg.locator("#shell-nav [data-go]").count() == 1, "visitors get a short menu with the login link"
+    assert pg.locator("#shell-burger-dot").count() == 0, "no inbox dot for visitors"; ctx.close()
     b.close()
 print("BURGER OK")

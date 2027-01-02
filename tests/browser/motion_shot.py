@@ -24,10 +24,11 @@ with sync_playwright() as pw:
     assert pg.evaluate("getComputedStyle(document.documentElement).scrollbarGutter") == "stable"
     assert pg.evaluate(CSS(".page.active", "animationName")) == "te-rise"
     # a page change plays the entrance: partway it is see-through and lower, at the end it is plain
-    pg.evaluate("navigateTo('page-templates')"); pg.wait_for_timeout(70)
-    mid = pg.evaluate("(() => { const e = document.querySelector('.page.active'); const c = getComputedStyle(e); return [parseFloat(c.opacity), c.transform] })()")
-    assert 0 < mid[0] < 1 and mid[1] != "none", mid
-    pg.wait_for_timeout(500)
+    # (sampled on every frame: a slow software renderer may skip the first 70 ms, so one sample at a fixed time is not reliable)
+    pg.evaluate("window.__s = []; navigateTo('page-templates'); const t0 = performance.now(); const f = () => { const c = getComputedStyle(document.querySelector('.page.active')); window.__s.push([parseFloat(c.opacity), c.transform]); if (performance.now() - t0 < 900) requestAnimationFrame(f); }; requestAnimationFrame(f);")
+    pg.wait_for_timeout(1100)
+    samples = pg.evaluate("window.__s"); mids = [x for x in samples if 0 < x[0] < 1 and x[1] != "none"]
+    assert mids, ("no frame showed the page part-way in", samples[:6])
     end = pg.evaluate("(() => { const c = getComputedStyle(document.querySelector('.page.active')); return [c.opacity, c.transform] })()"); assert end[0] == "1" and end[1] in ("none", "matrix(1, 0, 0, 1, 0, 0)"), end
     assert pg.evaluate("window.scrollY") == 0
     # a long page jumps to the top at once when you move to another page

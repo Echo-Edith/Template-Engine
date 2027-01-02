@@ -1,15 +1,20 @@
-{# Shared parts for the website designs: the menu bar (shown only by designs that use it) and the design picker. #}
+{# Shared parts for the website designs: the top island (name, Discord support, menu button), the menu drawer and the design picker. #}
 <style>
 #shell-nav { display: none; }
 </style>
 
-{% if user %}
-<button type="button" id="shell-burger" aria-label="Open menu" aria-expanded="false" aria-controls="shell-nav" onclick="shellMenu()"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span><b class="burger-dot" id="shell-burger-dot" style="display:none;" aria-hidden="true"></b></button>
+<header id="site-island" class="island" role="banner">
+<a class="isl-brand" href="/" onclick="navHome(); return false;" aria-label="{{ brand_short }} home"><span class="shell-logo">{{ brand_short }}</span><span class="shell-name">Template Engine</span></a>
+<div class="isl-right">
+{% if support_url %}<a class="isl-support" id="isl-support" href="{{ support_url }}" target="_blank" rel="noopener"><i class="fa-brands fa-discord" aria-hidden="true"></i><span>Support</span></a>{% endif %}
+<button type="button" id="shell-burger" aria-label="Open menu" aria-expanded="false" aria-controls="shell-nav" onclick="shellMenu()"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>{% if user %}<b class="burger-dot" id="shell-burger-dot" style="display:none;"></b>{% endif %}</button>
+</div>
+</header>
 <div id="shell-scrim" onclick="shellMenu(false)" aria-hidden="true"></div>
 <nav id="shell-nav" aria-label="Main menu" aria-hidden="true">
-<div class="shell-brand"><span class="shell-logo">{{ brand_short }}</span><span class="shell-name">Template Engine</span></div>
 <div class="shell-links">
 <button type="button" data-go="page-landing" onclick="shellGo('page-landing')"><i class="fa-solid fa-house"></i><span>Home</span></button>
+{% if user %}
 <button type="button" data-go="page-templates" onclick="shellGo('page-templates')"><i class="fa-solid fa-table-cells-large"></i><span>Templates</span></button>
 <button type="button" data-go="page-history" onclick="shellGo('page-history')"><i class="fa-solid fa-clock-rotate-left"></i><span>My Designs</span></button>
 <button type="button" data-go="page-points" onclick="shellGo('page-points')"><i class="fa-solid fa-coins"></i><span>My Points</span></button>
@@ -19,10 +24,14 @@
 <button type="button" data-go="page-partner" onclick="shellGo('page-partner')"><i class="fa-solid fa-people-roof"></i><span>Workspace</span></button>
 {% if tier %}<button type="button" data-go="page-staff" onclick="shellGo('page-staff')"><i class="fa-solid fa-shield-halved"></i><span>Staff</span></button>{% endif %}
 {% if is_owner %}<button type="button" data-go="page-owner" onclick="shellGo('page-owner')"><i class="fa-solid fa-crown"></i><span>Owner</span></button>{% endif %}
+{% else %}
+<button type="button" onclick="shellAnchor('lp-features')"><i class="fa-solid fa-wand-magic-sparkles"></i><span>What it does</span></button>
+<button type="button" onclick="shellAnchor('lp-how')"><i class="fa-solid fa-route"></i><span>How it works</span></button>
+<a href="/terms" target="_blank" rel="noopener"><i class="fa-solid fa-file-lines"></i><span>Terms of Service</span></a>
+{% endif %}
 </div>
 <div class="shell-foot">
-<a href="/logout"><i class="fa-solid fa-right-from-bracket"></i><span>Logout</span></a>
+{% if user %}<a href="/logout"><i class="fa-solid fa-right-from-bracket"></i><span>Logout</span></a>
+{% else %}<a href="/login"><i class="fa-brands fa-discord"></i><span>Log in with Discord</span></a>{% endif %}
 </div>
 </nav>
-
-{% endif %}

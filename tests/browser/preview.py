@@ -28,13 +28,13 @@ def font_faces():
         out.append(f'@font-face{{font-family:"Geist";font-weight:{w};src:url("file://{GEIST}/Geist-{f}.woff2") format("woff2");}}')
     return "<style>" + "".join(out) + "</style>"
 
-def render(user=True, premium=False, owner=False, skin="", theme="blueprint", tier=""):
+def render(user=True, premium=False, owner=False, skin="", theme="blueprint", tier="", support_url=""):
     env = Environment(loader=FileSystemLoader(REPO + "/templates"))
     html = env.get_template("index.html").render(
         user={"id": "1", "username": "Edith", "avatar": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='38' height='38'><rect width='38' height='38' fill='%23555'/></svg>"} if user else None,
         is_premium=premium, tier=tier, themed=bool(premium or tier), is_owner=owner, site_theme=theme, design="charcoal", design_css=designs.css("charcoal"),
         designs=designs.catalog(), brand_short="TE", skin=skin, skin_css=shop_items.skin_css() + "\n" + shop_items.name_color_css(),
-        free_mode=False, pending_share="", discord_client_id="", subscription_price=299, roblox_user=None, roblox_store_url="#")
+        free_mode=False, support_url=support_url, pending_share="", discord_client_id="", subscription_price=299, roblox_user=None, roblox_store_url="#")
     html = re.sub(r'<link rel="preconnect"[^>]*>\s*', "", html)
     html = re.sub(r'<link rel="stylesheet" href="https://fonts.googleapis.com[^>]*>', font_faces(), html)
     if FA and _pl.Path(FA).exists():

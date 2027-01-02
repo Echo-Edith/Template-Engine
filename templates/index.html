@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="{{ site_theme or 'blueprint' }}" data-design="{{ design or 'charcoal' }}" data-skin="{{ skin or '' }}" data-free="{{ 1 if free_mode else 0 }}" data-tier="{{ tier or '' }}">
+<html lang="en" class="landing-mode" data-theme="{{ site_theme or 'blueprint' }}" data-design="{{ design or 'charcoal' }}" data-skin="{{ skin or '' }}" data-free="{{ 1 if free_mode else 0 }}" data-tier="{{ tier or '' }}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -1077,7 +1077,7 @@ body.tos-locked { overflow: hidden; }
 @media (max-width: 600px) { .wn-head { padding: 22px 16px 14px; } .wn-body { padding: 4px 16px 8px; } .wn-foot { padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); } .wn-head h2 { font-size: 1.35rem; } }
 </style>
 </head>
-<body class="{{ 'has-shell' if user else '' }}">
+<body class="has-shell">
 {% include '_shell.html' %}
 <!-- Season decorations: shown only for the theme chosen with /theme set -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="d-pumpkin" viewBox="0 0 100 90"><ellipse cx="26" cy="54" rx="24" ry="32" fill="#d9601a" stroke="#8f3f0a" stroke-width="2.5"/><ellipse cx="74" cy="54" rx="24" ry="32" fill="#d9601a" stroke="#8f3f0a" stroke-width="2.5"/><ellipse cx="50" cy="54" rx="26" ry="34" fill="#ee7a24" stroke="#8f3f0a" stroke-width="2.5"/><path d="M45 22 L49 6 L59 8 L56 24 Z" fill="#4a7c2a" stroke="#2c4d17" stroke-width="2"/><path d="M28 50 L42 50 L35 36 Z M58 50 L72 50 L65 36 Z M46 58 L54 58 L50 50 Z" fill="#ffd23f"/><path d="M26 64 L35 72 L42 64 L50 74 L58 64 L65 72 L74 64 L69 78 Q50 88 31 78 Z" fill="#ffd23f"/></symbol><symbol id="d-bat" viewBox="0 0 60 30"><path d="M30 11 L27 3 L25 9 C20 4 12 3 1 5 C7 9 7 15 11 21 C15 15 19 17 23 23 C26 19 28 15 30 15 C32 15 34 19 37 23 C41 17 45 15 49 21 C53 15 53 9 59 5 C48 3 40 4 35 9 L33 3 Z" fill="#7a4aa0"/></symbol><symbol id="d-web" viewBox="0 0 120 140"><g stroke="#8c6fa6" stroke-width="1.4" fill="none" opacity="0.7"><path d="M0 0 L120 0 M0 0 L112 46 M0 0 L84 92 M0 0 L46 112 M0 0 L0 120"/><path d="M38 0 Q34 30 0 38 M76 0 Q66 62 0 76 M112 0 Q94 92 0 112"/><path d="M60 0 V78"/></g><circle cx="60" cy="86" r="7" fill="#2a1a38" stroke="#8c6fa6" stroke-width="1.5"/><g stroke="#8c6fa6" stroke-width="1.5" fill="none"><path d="M54 84 L44 78 M54 88 L44 94 M66 84 L76 78 M66 88 L76 94"/></g></symbol><symbol id="d-flake" viewBox="-10 -10 20 20"><g stroke="#cfe9ff" stroke-width="1.3" fill="none" stroke-linecap="round"><path d="M0 -9V9M-7.8 -4.5L7.8 4.5M-7.8 4.5L7.8 -4.5"/><path d="M-2 -7L0 -5L2 -7M-2 7L0 5L2 7"/></g></symbol><symbol id="d-pine" viewBox="0 0 60 112"><path d="M30 6 L50 36 L38 36 L56 62 L40 62 L60 90 L0 90 L20 62 L4 62 L22 36 L10 36 Z" fill="#1f6b45" stroke="#0f3d27" stroke-width="2"/><rect x="24" y="90" width="12" height="18" fill="#5a3a1a"/><path d="M30 6 L36 16 L24 16 Z M22 36 L30 24 L38 36 Z" fill="#eaf6ff"/></symbol><symbol id="d-xtree" viewBox="0 0 60 112"><path d="M30 6 L50 36 L38 36 L56 62 L40 62 L60 90 L0 90 L20 62 L4 62 L22 36 L10 36 Z" fill="#1f6b45" stroke="#0f3d27" stroke-width="2"/><rect x="24" y="90" width="12" height="18" fill="#5a3a1a"/><path d="M30 0 L32.5 5 L38 5.7 L34 9.5 L35 15 L30 12.3 L25 15 L26 9.5 L22 5.7 L27.5 5 Z" fill="#ffd23f"/><circle cx="24" cy="48" r="3.5" fill="#e23b3b"/><circle cx="38" cy="58" r="3.5" fill="#ffd23f"/><circle cx="18" cy="76" r="3.5" fill="#ffd23f"/><circle cx="42" cy="78" r="3.5" fill="#e23b3b"/><circle cx="30" cy="30" r="3" fill="#e23b3b"/></symbol><symbol id="d-gift" viewBox="0 0 50 50"><rect x="4" y="20" width="42" height="28" fill="#e23b3b" stroke="#7a1414" stroke-width="2"/><rect x="2" y="12" width="46" height="10" fill="#ee5252" stroke="#7a1414" stroke-width="2"/><rect x="22" y="12" width="6" height="36" fill="#ffd23f"/><path d="M25 12 C15 0 8 8 14 12 Z M25 12 C35 0 42 8 36 12 Z" fill="#ffd23f" stroke="#a07a10" stroke-width="1.5"/></symbol><symbol id="d-cane" viewBox="0 0 40 70"><path d="M10 66 V18 A10 10 0 0 1 30 18" fill="none" stroke="#f4f4f4" stroke-width="8" stroke-linecap="butt"/><path d="M10 66 V18 A10 10 0 0 1 30 18" fill="none" stroke="#e23b3b" stroke-width="8" stroke-dasharray="7 7"/></symbol><symbol id="d-sakura" viewBox="-13 -13 26 26"><g fill="#ff8fb8" stroke="#c94f82" stroke-width="0.8"><ellipse cx="0" cy="-6" rx="4.2" ry="6.4" transform="rotate(0)"/><ellipse cx="0" cy="-6" rx="4.2" ry="6.4" transform="rotate(72)"/><ellipse cx="0" cy="-6" rx="4.2" ry="6.4" transform="rotate(144)"/><ellipse cx="0" cy="-6" rx="4.2" ry="6.4" transform="rotate(216)"/><ellipse cx="0" cy="-6" rx="4.2" ry="6.4" transform="rotate(288)"/></g><circle r="2.4" fill="#ffd23f"/></symbol><symbol id="d-petal" viewBox="-6 -8 12 16"><path d="M0 -7 C6 -4 6 4 0 7 C-6 4 -6 -4 0 -7 Z" fill="#ffb3cf"/></symbol><symbol id="d-tulip" viewBox="0 0 40 80"><path d="M20 30 V78" stroke="#3f8a4a" stroke-width="3"/><path d="M20 70 C8 62 6 52 10 46 C14 54 18 60 20 70 Z M20 66 C32 58 34 48 30 42 C26 50 22 56 20 66 Z" fill="#4aa85a"/><path d="M8 8 L14 16 L20 6 L26 16 L32 8 L32 28 C32 36 8 36 8 28 Z" fill="#ff8fb8" stroke="#c94f82" stroke-width="2"/></symbol><symbol id="d-sun" viewBox="-50 -50 100 100"><g stroke="#ffb84d" stroke-width="5" stroke-linecap="round"><path d="M0 -30 V-42" transform="rotate(0)"/><path d="M0 -30 V-42" transform="rotate(30)"/><path d="M0 -30 V-42" transform="rotate(60)"/><path d="M0 -30 V-42" transform="rotate(90)"/><path d="M0 -30 V-42" transform="rotate(120)"/><path d="M0 -30 V-42" transform="rotate(150)"/><path d="M0 -30 V-42" transform="rotate(180)"/><path d="M0 -30 V-42" transform="rotate(210)"/><path d="M0 -30 V-42" transform="rotate(240)"/><path d="M0 -30 V-42" transform="rotate(270)"/><path d="M0 -30 V-42" transform="rotate(300)"/><path d="M0 -30 V-42" transform="rotate(330)"/></g><circle r="22" fill="#ffb84d" stroke="#c88014" stroke-width="2"/></symbol><symbol id="d-palm" viewBox="0 0 100 140"><path d="M52 138 C54 100 50 70 56 38" fill="none" stroke="#8a5a2a" stroke-width="7" stroke-linecap="round"/><g fill="#2f9a5a" stroke="#1c6a3a" stroke-width="2"><path d="M56 38 C40 22 18 24 6 40 C24 32 40 34 56 38 Z"/><path d="M56 38 C70 20 92 22 98 42 C80 32 68 34 56 38 Z"/><path d="M56 38 C46 14 54 4 66 2 C60 14 60 26 56 38 Z"/><path d="M56 38 C36 36 22 50 20 62 C34 48 44 44 56 38 Z"/><path d="M56 38 C76 38 88 52 88 64 C74 50 66 44 56 38 Z"/></g><circle cx="52" cy="42" r="4" fill="#6b3f1a"/><circle cx="60" cy="42" r="4" fill="#6b3f1a"/></symbol><symbol id="d-ball" viewBox="0 0 60 60"><circle cx="30" cy="30" r="26" fill="#f4f4f4" stroke="#222" stroke-width="2"/><path d="M30 4 C18 14 18 46 30 56 C42 46 42 14 30 4 Z" fill="#e23b3b"/><path d="M6 20 C20 22 40 22 54 20 L56 30 C40 32 20 32 4 30 Z" fill="#2f7fd6"/><path d="M30 4 C18 14 18 46 30 56 M30 4 C42 14 42 46 30 56" fill="none" stroke="#222" stroke-width="1.5"/></symbol><symbol id="d-wave" viewBox="0 0 80 24"><path d="M0 12 Q10 0 20 12 T40 12 T60 12 T80 12 V24 H0 Z" fill="#2fa0b0"/></symbol><symbol id="d-star" viewBox="0 0 40 40"><path d="M20 2 L25 15 L38 15 L28 23 L32 37 L20 29 L8 37 L12 23 L2 15 L15 15 Z" fill="#ff9a5a" stroke="#b5561a" stroke-width="1.5"/></symbol><symbol id="d-shamrock" viewBox="-20 -20 40 40"><path d="M0 0 C-8 -6 -10 -16 -4 -17 C-1 -17.5 0 -14 0 -12 C0 -14 1 -17.5 4 -17 C10 -16 8 -6 0 0 Z" fill="#3ddc6e" stroke="#1b7a3a" stroke-width="1.2" transform="rotate(0)"/><path d="M0 0 C-8 -6 -10 -16 -4 -17 C-1 -17.5 0 -14 0 -12 C0 -14 1 -17.5 4 -17 C10 -16 8 -6 0 0 Z" fill="#3ddc6e" stroke="#1b7a3a" stroke-width="1.2" transform="rotate(120)"/><path d="M0 0 C-8 -6 -10 -16 -4 -17 C-1 -17.5 0 -14 0 -12 C0 -14 1 -17.5 4 -17 C10 -16 8 -6 0 0 Z" fill="#3ddc6e" stroke="#1b7a3a" stroke-width="1.2" transform="rotate(240)"/><path d="M0 0 Q4 10 0 19" fill="none" stroke="#1b7a3a" stroke-width="2.2" stroke-linecap="round"/></symbol><symbol id="d-clover4" viewBox="-20 -20 40 40"><path d="M0 0 C-8 -6 -10 -16 -4 -17 C-1 -17.5 0 -14 0 -12 C0 -14 1 -17.5 4 -17 C10 -16 8 -6 0 0 Z" fill="#3ddc6e" stroke="#1b7a3a" stroke-width="1.2" transform="rotate(0)"/><path d="M0 0 C-8 -6 -10 -16 -4 -17 C-1 -17.5 0 -14 0 -12 C0 -14 1 -17.5 4 -17 C10 -16 8 -6 0 0 Z" fill="#3ddc6e" stroke="#1b7a3a" stroke-width="1.2" transform="rotate(90)"/><path d="M0 0 C-8 -6 -10 -16 -4 -17 C-1 -17.5 0 -14 0 -12 C0 -14 1 -17.5 4 -17 C10 -16 8 -6 0 0 Z" fill="#3ddc6e" stroke="#1b7a3a" stroke-width="1.2" transform="rotate(180)"/><path d="M0 0 C-8 -6 -10 -16 -4 -17 C-1 -17.5 0 -14 0 -12 C0 -14 1 -17.5 4 -17 C10 -16 8 -6 0 0 Z" fill="#3ddc6e" stroke="#1b7a3a" stroke-width="1.2" transform="rotate(270)"/><path d="M0 0 Q4 10 0 19" fill="none" stroke="#1b7a3a" stroke-width="2.2" stroke-linecap="round"/></symbol><symbol id="d-rainbow" viewBox="0 0 160 96"><path d="M8 88 A72 72 0 0 1 152 88" fill="none" stroke="#e23b3b" stroke-width="8"/><path d="M16 88 A64 64 0 0 1 144 88" fill="none" stroke="#ff9a3d" stroke-width="8"/><path d="M24 88 A56 56 0 0 1 136 88" fill="none" stroke="#ffd23f" stroke-width="8"/><path d="M32 88 A48 48 0 0 1 128 88" fill="none" stroke="#3ddc6e" stroke-width="8"/><path d="M40 88 A40 40 0 0 1 120 88" fill="none" stroke="#3b8be2" stroke-width="8"/><path d="M48 88 A32 32 0 0 1 112 88" fill="none" stroke="#8a5ad6" stroke-width="8"/><g fill="#f2f6fa"><ellipse cx="14" cy="88" rx="16" ry="8"/><ellipse cx="28" cy="84" rx="10" ry="7"/><ellipse cx="146" cy="88" rx="16" ry="8"/><ellipse cx="132" cy="84" rx="10" ry="7"/></g></symbol><symbol id="d-pot" viewBox="0 0 80 72"><path d="M9 30 C3 54 14 68 40 68 C66 68 77 54 71 30 Z" fill="#2c2c2c" stroke="#111" stroke-width="2.5"/><ellipse cx="40" cy="30" rx="33" ry="8" fill="#3d3d3d" stroke="#111" stroke-width="2.5"/><circle cx="22" cy="26" r="6.5" fill="#ffd23f" stroke="#a07a10" stroke-width="1.5"/><circle cx="34" cy="20" r="6.5" fill="#ffd23f" stroke="#a07a10" stroke-width="1.5"/><circle cx="46" cy="20" r="6.5" fill="#ffd23f" stroke="#a07a10" stroke-width="1.5"/><circle cx="58" cy="25" r="6.5" fill="#ffd23f" stroke="#a07a10" stroke-width="1.5"/><circle cx="28" cy="15" r="6.5" fill="#ffd23f" stroke="#a07a10" stroke-width="1.5"/><circle cx="40" cy="12" r="6.5" fill="#ffd23f" stroke="#a07a10" stroke-width="1.5"/><circle cx="52" cy="15" r="6.5" fill="#ffd23f" stroke="#a07a10" stroke-width="1.5"/><path d="M10 34 Q40 42 70 34" fill="none" stroke="#555" stroke-width="2"/></symbol><symbol id="d-coin" viewBox="-8 -8 16 16"><circle r="7" fill="#ffd23f" stroke="#a07a10" stroke-width="1.5"/><circle r="4" fill="none" stroke="#c9962b" stroke-width="1.2"/></symbol><symbol id="d-hat" viewBox="0 0 80 70"><ellipse cx="40" cy="58" rx="38" ry="9" fill="#1f7a3a" stroke="#0f4a22" stroke-width="2.5"/><path d="M18 58 L22 14 Q40 8 58 14 L62 58 Q40 66 18 58 Z" fill="#2b9a4a" stroke="#0f4a22" stroke-width="2.5"/><path d="M19.5 46 Q40 52 60.5 46 L61 54 Q40 62 19 54 Z" fill="#1a1a1a"/><rect x="33" y="44" width="14" height="13" fill="none" stroke="#ffd23f" stroke-width="3"/></symbol></defs></svg>
@@ -1097,58 +1097,106 @@ body.tos-locked { overflow: hidden; }
 <button type="button" class="btn-glass btn-secondary-link" onclick="wsLeaveBuild()"><i class="fa-solid fa-xmark"></i> Exit</button>
 </div>
 <div id="page-landing" class="page active">
-<div class="brand-header">
-<h1>Template Engine</h1>
-<p>Log in with Discord to unlock the AI layout tools.</p>
-</div>
 
-<!-- DISCORD AUTH CARD -->
+<!-- HERO -->
+<section class="lp-hero" id="lp-hero">
+<div class="lp-ticker" aria-hidden="true">
+<div class="lp-row"><div class="lp-track"><span>/leaderboard</span><span>/giveaway</span><span>/shop</span><span>/daily</span><span>/ticket claim</span><span>/mediaonly</span><span>/smartslow</span><span>/points</span><span>/remind</span><span>/afk</span><span>/cases</span><span>/messagelog</span><span>/leaderboard</span><span>/giveaway</span><span>/shop</span><span>/daily</span><span>/ticket claim</span><span>/mediaonly</span><span>/smartslow</span><span>/points</span><span>/remind</span><span>/afk</span><span>/cases</span><span>/messagelog</span></div></div>
+<div class="lp-row rev"><div class="lp-track"><span>/ticket close</span><span>/ticket transfer</span><span>/ticket stats</span><span>/backup</span><span>/greeting</span><span>/mod</span><span>/channel</span><span>/info</span><span>/redeem</span><span>/nick</span><span>/timestamp</span><span>/tickettype</span><span>/ticket close</span><span>/ticket transfer</span><span>/ticket stats</span><span>/backup</span><span>/greeting</span><span>/mod</span><span>/channel</span><span>/info</span><span>/redeem</span><span>/nick</span><span>/timestamp</span><span>/tickettype</span></div></div>
+</div>
+<div class="lp-hero-inner">
+<div class="lp-copy">
 {% if user %}
-<div class="user-auth-card {% if themed %}gold-card{% endif %}">
-<div class="user-info">
-<img src="{{ user.avatar }}" class="user-avatar" alt="Avatar">
-<div>
-<span style="font-weight: 600; font-size: 0.95rem; display:block;">{{ user.username }}</span>
-{% if tier == 'owner' %}
-<span class="premium-badge"><i class="fa-solid fa-crown"></i> OWNER</span>
-{% elif tier == 'staff' %}
-<span class="premium-badge"><i class="fa-solid fa-shield-halved"></i> STAFF</span>
-{% elif is_premium %}
-<span class="premium-badge"><i class="fa-solid fa-crown"></i> TE PREMIUM</span>
+<div class="lp-me{% if themed %} gold-card{% endif %}">
+<img src="{{ user.avatar }}" class="user-avatar" alt="">
+<span class="lp-me-name">{{ user.username }}</span>
+{% if tier == 'owner' %}<span class="premium-badge"><i class="fa-solid fa-crown"></i> OWNER</span>
+{% elif tier == 'staff' %}<span class="premium-badge"><i class="fa-solid fa-shield-halved"></i> STAFF</span>
+{% elif is_premium %}<span class="premium-badge"><i class="fa-solid fa-crown"></i> TE PREMIUM</span>
+{% else %}<span class="lp-me-tier">Standard Member</span>{% endif %}
+</div>
+{% endif %}
+<h1 class="lp-title"><span class="lp-t1">Build a Discord server</span> <span class="lp-t2">in a single click.</span></h1>
+<p class="lp-sub">Pick a template, describe what you want, or import a server you already run. Template Engine creates every category, channel, role and permission for you.</p>
+<div class="lp-cta">
+{% if user %}
+<button id="verify-continue-btn" class="btn-glass lp-btn-main {% if themed %}btn-premium{% endif %}" disabled onclick="proceedToGenerator()"><span id="continue-btn-label">Continue to Layout Generator</span> <i class="fa-solid fa-arrow-right"></i></button>
+<button type="button" class="btn-glass lp-btn-alt" onclick="openWizard()"><i class="fa-solid fa-wand-magic-sparkles"></i> Setup Wizard</button>
 {% else %}
-<span style="font-size:0.75rem; color:var(--text-sub);">Standard Member</span>
+<a href="/login" class="btn-glass lp-btn-main"><i class="fa-brands fa-discord"></i> Log in with Discord</a>
+<a id="landing-bot-invite-btn" class="btn-glass lp-btn-alt" href="#" target="_blank" rel="noopener">Add the bot</a>
 {% endif %}
 </div>
-</div>
-<a href="/logout" class="logout-link"><i class="fa-solid fa-right-from-bracket"></i> Logout</a>
-</div>
-{% endif %}
-
-
-<!-- AUTHENTICATION & PREMIUM ACTIONS GRID -->
-<div class="auth-actions-grid">
-{% if not user %}
-<a href="/login" class="btn-glass btn-discord">
-<i class="fa-brands fa-discord fa-lg"></i> Log In with Discord
-</a>
-{% endif %}
-
+<p class="lp-stats" id="lp-stats" hidden><span><b data-count="people">0</b> people signed in</span><span><b data-count="designs">0</b> designs made</span></p>
+{% if user %}<div class="usage-meter" id="usage-meter-landing"></div>{% endif %}
+<a class="lp-more" href="#lp-features" onclick="lpScroll('lp-features'); return false;">See what it can do <i class="fa-solid fa-arrow-down" aria-hidden="true"></i></a>
 </div>
 
-<button id="verify-continue-btn" class="btn-glass {% if themed %}btn-premium{% endif %}" disabled onclick="proceedToGenerator()">
-<span id="continue-btn-label">Log In to Continue</span> <i class="fa-solid fa-arrow-right"></i>
-</button>
+<figure class="lp-sim" id="lp-sim" role="img" aria-label="An animated example: a server layout is built one channel at a time">
+<div class="sim-bar"><span class="sim-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="sim-name"><span id="sim-name"></span><span class="sim-caret" aria-hidden="true"></span></span><em class="sim-state" id="sim-state">Building</em></div>
+<div class="sim-body" id="sim-body"></div>
+<div class="sim-roles" id="sim-roles"></div>
+<div class="sim-foot"><span><b id="sim-ch">0</b> channels</span><span><b id="sim-ro">0</b> roles</span><span class="sim-prog"><i id="sim-prog"></i></span></div>
+<figcaption class="sim-cap">Example layout</figcaption>
+</figure>
+</div>
+</section>
+
+<!-- WHAT IT DOES -->
+<section class="lp-sec" id="lp-features">
+<h2 class="lp-h2">A server that is ready before the first member joins</h2>
+<div class="lp-bento">
+<article class="bt bt-lay" data-reveal>
+<h3>Layouts from a sentence</h3>
+<p>Start from a template, answer a few questions in the Setup Wizard, or tell the AI what kind of server you want. Then change anything you like.</p>
+<div class="bt-prompt"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span class="bt-type">A calm study server</span></div>
+<div class="bt-tags" aria-hidden="true"><span>Rules</span><span>Study rooms</span><span>Quiet voice</span><span>Mod log</span><span>Roles</span></div>
+</article>
+<article class="bt bt-tick" data-reveal>
+<h3>Tickets that keep a transcript</h3>
+<p>Members open a ticket, staff answer it, and the whole chat is saved as a page you can open in the browser.</p>
+<div class="bt-chat" aria-hidden="true"><div class="bb b1">I can't see the rules channel.</div><div class="bb b2">Fixed. Try again now.</div><div class="bt-saved"><i class="fa-solid fa-circle-check"></i> Transcript saved</div></div>
+</article>
+<article class="bt bt-ws" data-reveal>
+<h3>Workspaces for teams</h3>
+<p>Let your team build servers for clients. Every build is logged, and you can ask for approval before it runs.</p>
+<div class="bt-appr" aria-hidden="true"><div class="ap-row"><i class="fa-solid fa-server"></i><span>Art studio</span><em class="ap-state"><b class="ap-wait">Waiting for approval</b><b class="ap-ok">Approved</b></em></div></div>
+</article>
+<article class="bt bt-mod" data-reveal>
+<h3>Moderation that runs itself</h3>
+<p>Media-only channels, slowmode that follows how fast a channel moves, and raid protection. Staff can act from the website too.</p>
+<ul class="bt-tog" aria-hidden="true"><li><span>Media-only channels</span><i class="tg"></i></li><li><span>Smart slowmode</span><i class="tg"></i></li><li><span>Raid protection</span><i class="tg"></i></li></ul>
+</article>
+<article class="bt bt-pts" data-reveal>
+<h3>Earn points by being active</h3>
+<p>Chat and join in to earn TE points. Spend them in the shop or on TE Premium, with no payment needed.</p>
+<div class="bt-badges" aria-hidden="true"><span class="bt-badge"><i class="fa-solid fa-coins"></i> TE POINTS</span><span class="bt-badge"><i class="fa-solid fa-crown"></i> TE PREMIUM</span></div>
+</article>
+</div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section class="lp-sec" id="lp-how">
+<h2 class="lp-h2">From login to a finished server</h2>
+<ol class="lp-steps" data-reveal>
+<li><span class="st-n" aria-hidden="true">1</span><h3>Log in with Discord</h3><p>We read your name, your picture and the list of your servers. Nothing is posted for you.</p></li>
+<li><span class="st-n" aria-hidden="true">2</span><h3>Choose a layout</h3><p>Use a template, the Setup Wizard or the AI. Edit any channel, role or permission before you build.</p></li>
+<li><span class="st-n" aria-hidden="true">3</span><h3>Add the bot and build</h3><p>Add the bot to your server and press Build. It creates everything for you.</p></li>
+</ol>
+</section>
+
+<!-- LAST CALL -->
+<section class="lp-sec lp-final">
+<h2 class="lp-h2">Ready to set up your server?</h2>
+<div class="lp-cta center">
 {% if user %}
-<div class="landing-links">
-<button class="btn-glass btn-secondary-link" onclick="openWizard()" style="grid-column:1 / -1;"><i class="fa-solid fa-wand-magic-sparkles"></i> Setup Wizard</button>
-<button class="btn-glass btn-secondary-link" onclick="openTemplates()"><i class="fa-solid fa-table-cells-large"></i> Templates</button>
-<button class="btn-glass btn-secondary-link" onclick="openHistory()"><i class="fa-solid fa-clock-rotate-left"></i> My Designs</button>
-<button class="btn-glass btn-secondary-link" onclick="openPoints()"><i class="fa-solid fa-coins"></i> My Points</button>
-<button class="btn-glass btn-secondary-link inbox-btn" onclick="openInbox()"><i class="fa-solid fa-inbox"></i> Inbox<span class="inbox-badge" style="display:none;"></span></button>
-{% if is_owner %}<button class="btn-glass btn-secondary-link" onclick="openOwner()" style="grid-column:1 / -1;"><i class="fa-solid fa-crown"></i> Owner Panel</button>{% endif %}
-</div>
-<div class="usage-meter" id="usage-meter-landing"></div>
+<button type="button" class="btn-glass lp-btn-main {% if themed %}btn-premium{% endif %}" onclick="proceedToGenerator()">Continue to Layout Generator <i class="fa-solid fa-arrow-right"></i></button>
+<button type="button" class="btn-glass lp-btn-alt" onclick="openTemplates()"><i class="fa-solid fa-table-cells-large"></i> Browse templates</button>
+{% else %}
+<a href="/login" class="btn-glass lp-btn-main"><i class="fa-brands fa-discord"></i> Log in with Discord</a>
 {% endif %}
+</div>
+</section>
 </div>
 
 <!-- PAGE: TEMPLATE GALLERY -->
@@ -1894,6 +1942,10 @@ input[type="datetime-local"]::-webkit-date-and-time-value, input[type="date"]::-
 {% if designs|length > 1 %}<div class="editor-card"><div class="label-heading">Website design (default)</div>
 <div class="own-row"><select class="form-control" id="own-design">{% for d in designs %}<option value="{{ d.key }}"{% if d.key == default_design %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select><button class="btn-glass own-small" id="own-design-save" onclick="ownDesignSave()">Save</button></div>
 <p class="own-note">The whole layout and look for everyone who has not chosen their own design. People choose their own with /settings in Discord or the Website Design button. The season theme below still changes the colors in every design.</p></div>{% endif %}
+<div class="editor-card"><div class="label-heading">Support server link</div>
+<p class="own-note">Shows a Support button with the Discord icon in the top bar of the website. Leave it empty to hide the button.</p>
+<div class="own-row"><input class="form-control" id="lk-url" maxlength="80" placeholder="https://discord.gg/yourcode" autocomplete="off" inputmode="url"><button class="btn-glass own-small" id="lk-save" onclick="lkSave()">Save</button></div>
+<p class="own-note" id="lk-note"></p></div>
 <div class="editor-card"><div class="label-heading">Website theme</div>
 <div class="own-row"><select class="form-control" id="own-theme"></select><button class="btn-glass own-small" onclick="ownTheme()">Save</button></div></div>
 <div class="editor-card"><div class="label-heading">Brand</div>
@@ -3433,7 +3485,7 @@ let TOS_GATE_V = 0;
 async function tosGateShow() {
     const g = document.getElementById('tos-gate'); if (!g) return;
     g.classList.add('open'); document.body.classList.add('tos-locked');
-    ['panel-wrapper', 'shell-nav', 'shell-burger'].forEach(id => { const e = document.getElementById(id); if (e) e.setAttribute('inert', ''); });
+    ['panel-wrapper', 'shell-nav', 'site-island'].forEach(id => { const e = document.getElementById(id); if (e) e.setAttribute('inert', ''); });
     const msg = document.getElementById('tos-gate-msg'); msg.textContent = '';
     try { TOS_GATE_V = await tosFill(document.getElementById('tos-gate-body')); }
     catch (e) { document.getElementById('tos-gate-body').textContent = 'Could not load the Terms of Service. Check your connection and reload the page.'; }
@@ -3564,6 +3616,140 @@ function wsLeaveBuild() {
 }
 function navHome() { if (WS_BUILD) wsLeaveBuild(); else navigateTo('page-landing'); }
 
+// ---------- Landing page: top island, build simulator, scroll reveals, public numbers ----------
+const LP_REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function lpScroll(id) {
+    const el = document.getElementById(id); if (!el) return;
+    const y = el.getBoundingClientRect().top + window.scrollY - 86;
+    window.scrollTo({top: Math.max(0, y), behavior: LP_REDUCED ? 'auto' : 'smooth'});
+}
+function shellAnchor(id) {
+    shellMenu(false);
+    if (document.body.dataset.page && document.body.dataset.page !== 'page-landing') navigateTo('page-landing');
+    setTimeout(() => lpScroll(id), 60);
+}
+const LP_SIMS = [
+    {name: 'Gaming hangout', cats: [
+        ['Start here', [['text', 'welcome'], ['text', 'rules'], ['text', 'announcements']]],
+        ['Community', [['text', 'general'], ['text', 'clips'], ['voice', 'Lounge']]],
+        ['Staff', [['lock', 'mod-chat'], ['lock', 'logs']]]],
+     roles: [['Admin', '#f87171'], ['Moderator', '#a78bfa'], ['Member', '#60a5fa'], ['Booster', '#f472b6']]},
+    {name: 'Study group', cats: [
+        ['Info', [['text', 'welcome'], ['text', 'rules']]],
+        ['Study', [['text', 'homework-help'], ['text', 'resources'], ['voice', 'Quiet room'], ['voice', 'Group room']]],
+        ['Staff', [['lock', 'mod-chat']]]],
+     roles: [['Teacher', '#fbbf24'], ['Helper', '#34d399'], ['Student', '#60a5fa']]},
+    {name: 'Art studio', cats: [
+        ['Welcome', [['text', 'introductions'], ['text', 'rules']]],
+        ['Gallery', [['text', 'showcase'], ['text', 'work-in-progress'], ['text', 'feedback']]],
+        ['Hangout', [['text', 'off-topic'], ['voice', 'Draw together']]],
+        ['Staff', [['lock', 'mod-chat']]]],
+     roles: [['Owner', '#f87171'], ['Artist', '#c084fc'], ['Supporter', '#f472b6'], ['Member', '#60a5fa']]},
+];
+const lpSim = {run: 0, paused: false, waiters: []};
+function lpSimResume() { lpSim.paused = false; const w = lpSim.waiters.splice(0); w.forEach(f => f()); }
+async function lpSleep(ms) {
+    await new Promise(r => setTimeout(r, ms));
+    while (lpSim.paused) await new Promise(r => lpSim.waiters.push(r));
+}
+function lpSimRow(body, kind, text) {
+    const row = document.createElement('div');
+    row.className = 'sr ' + kind;
+    const icon = document.createElement('i');
+    if (kind === 'cat') icon.className = 'fa-solid fa-chevron-down';
+    else if (kind === 'voice') icon.className = 'fa-solid fa-volume-high';
+    else if (kind === 'lock') icon.className = 'fa-solid fa-lock';
+    else icon.className = 'fa-solid fa-hashtag';
+    row.appendChild(icon);
+    row.appendChild(document.createTextNode(text));
+    body.appendChild(row);
+}
+function lpSimStatic(s) {
+    const body = document.getElementById('sim-body'), roles = document.getElementById('sim-roles'); if (!body || !roles) return;
+    body.textContent = ''; roles.textContent = '';
+    let ch = 0;
+    s.cats.forEach(c => { lpSimRow(body, 'cat', c[0]); c[1].forEach(x => { lpSimRow(body, x[0], x[1]); ch++; }); });
+    s.roles.forEach(r => { const chip = document.createElement('span'); chip.className = 'chip'; const d = document.createElement('i'); d.style.background = r[1]; chip.appendChild(d); chip.appendChild(document.createTextNode(r[0])); roles.appendChild(chip); });
+    document.getElementById('sim-name').textContent = s.name;
+    document.getElementById('sim-ch').textContent = ch; document.getElementById('sim-ro').textContent = s.roles.length;
+    document.getElementById('sim-state').textContent = 'Done'; document.getElementById('sim-state').classList.add('done');
+    document.getElementById('sim-prog').style.transform = 'scaleX(1)';
+}
+async function lpSimLoop() {
+    const my = ++lpSim.run;
+    const body = document.getElementById('sim-body'), roles = document.getElementById('sim-roles');
+    const nameEl = document.getElementById('sim-name'), stateEl = document.getElementById('sim-state');
+    const chEl = document.getElementById('sim-ch'), roEl = document.getElementById('sim-ro'), prog = document.getElementById('sim-prog');
+    if (!body || !roles || !nameEl) return;
+    let idx = 0;
+    while (my === lpSim.run) {
+        const s = LP_SIMS[idx % LP_SIMS.length]; idx++;
+        body.textContent = ''; roles.textContent = ''; nameEl.textContent = ''; chEl.textContent = '0'; roEl.textContent = '0';
+        stateEl.textContent = 'Building'; stateEl.classList.remove('done'); prog.style.transform = 'scaleX(0)';
+        for (const c of s.name) { nameEl.textContent += c; await lpSleep(42); if (my !== lpSim.run) return; }
+        await lpSleep(260);
+        const total = s.cats.reduce((n, c) => n + 1 + c[1].length, 0) + s.roles.length;
+        let done = 0, ch = 0;
+        for (const c of s.cats) {
+            lpSimRow(body, 'cat', c[0]); done++; prog.style.transform = 'scaleX(' + (done / total) + ')'; await lpSleep(170); if (my !== lpSim.run) return;
+            for (const x of c[1]) {
+                lpSimRow(body, x[0], x[1]); ch++; done++; chEl.textContent = ch; prog.style.transform = 'scaleX(' + (done / total) + ')'; await lpSleep(120); if (my !== lpSim.run) return;
+            }
+        }
+        for (const r of s.roles) {
+            const chip = document.createElement('span'); chip.className = 'chip'; const d = document.createElement('i'); d.style.background = r[1];
+            chip.appendChild(d); chip.appendChild(document.createTextNode(r[0])); roles.appendChild(chip);
+            done++; roEl.textContent = roles.children.length; prog.style.transform = 'scaleX(' + (done / total) + ')'; await lpSleep(140); if (my !== lpSim.run) return;
+        }
+        stateEl.textContent = 'Done'; stateEl.classList.add('done');
+        await lpSleep(2800); if (my !== lpSim.run) return;
+        body.classList.add('out'); roles.classList.add('out'); await lpSleep(320); if (my !== lpSim.run) return;
+        body.classList.remove('out'); roles.classList.remove('out');
+    }
+}
+function lpCount(el, to) {
+    to = Math.max(0, Math.floor(Number(to) || 0));
+    if (LP_REDUCED || to < 2) { el.textContent = to.toLocaleString(); return; }
+    const t0 = performance.now(), dur = 1200;
+    const step = now => { const k = Math.min(1, (now - t0) / dur); el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))).toLocaleString(); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+}
+async function lpStats() {
+    const box = document.getElementById('lp-stats'); if (!box) return;
+    try {
+        const r = await fetch('/api/public/stats'); if (!r.ok) return;
+        const j = await r.json(); if (!j || !j.success) return;
+        box.hidden = false;
+        box.querySelectorAll('[data-count]').forEach(b => lpCount(b, j[b.dataset.count]));
+    } catch (e) { /* the numbers just stay hidden */ }
+}
+function lpInit() {
+    const island = document.getElementById('site-island');
+    if (island) {
+        const onScroll = () => island.classList.toggle('scrolled', window.scrollY > 8);
+        window.addEventListener('scroll', onScroll, {passive: true}); onScroll();
+    }
+    // tiles and steps: their inner motion starts when they come into view
+    const items = document.querySelectorAll('[data-reveal]');
+    if (LP_REDUCED || !('IntersectionObserver' in window)) items.forEach(e => e.classList.add('in'));
+    else {
+        const io = new IntersectionObserver(list => list.forEach(en => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } }), {threshold: 0.3});
+        items.forEach(e => io.observe(e));
+    }
+    const sim = document.getElementById('lp-sim');
+    if (sim) {
+        if (LP_REDUCED) lpSimStatic(LP_SIMS[0]);
+        else {
+            lpSimLoop();
+            if ('IntersectionObserver' in window) new IntersectionObserver(l => { const on = l[0].isIntersecting && !document.hidden; if (on) lpSimResume(); else lpSim.paused = true; }, {threshold: 0.1}).observe(sim);
+            document.addEventListener('visibilitychange', () => { if (document.hidden) lpSim.paused = true; else lpSimResume(); });
+        }
+    }
+    lpStats();
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', lpInit); else lpInit();
+
+
 function navigateTo(pageId) {
     if (WS_BUILD && !WS_FLOW_PAGES.includes(pageId)) WS_BUILD = null;   // leaving the generator ends workspace mode
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -3572,6 +3758,7 @@ function navigateTo(pageId) {
         targetPage.classList.add('active');
     }
     document.body.dataset.page = pageId;
+    document.documentElement.classList.toggle('landing-mode', pageId === 'page-landing');   // Home is a full-width page, every other page sits in the glass card
     wsBannerUpdate(pageId);
     document.querySelectorAll('#shell-nav [data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === pageId));
     const panelWrapper = document.getElementById('panel-wrapper');
@@ -4268,7 +4455,7 @@ async function livePoll() {
 setInterval(() => { if (!document.hidden) livePoll(); }, 6000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) livePoll(); });
 </script>
-<div id="pt-toast" class="own-toast" role="status" aria-live="polite"><i class="t-icon fa-solid"></i><div class="t-body"><div class="t-title"></div><div class="t-text"></div></div><button class="t-x" type="button" aria-label="Close" onclick="ptToastHide()"><i class="fa-solid fa-xmark"></i></button></div>
+{% if user %}<div id="pt-toast" class="own-toast" role="status" aria-live="polite"><i class="t-icon fa-solid"></i><div class="t-body"><div class="t-title"></div><div class="t-text"></div></div><button class="t-x" type="button" aria-label="Close" onclick="ptToastHide()"><i class="fa-solid fa-xmark"></i></button></div>{% endif %}
 <script>
 // ---------- Partnership page (every signed-in person) ----------
 let PT_TOAST_TIMER = null;
@@ -5210,6 +5397,21 @@ async function rulesResetTos() {
     if (r.success) { document.getElementById('tos-edit').value = r.text; tosCount(); }
 }
 
+async function lkLoad() {
+    const j = await ownApi('/api/owner/links');
+    if (j.error) { ownMsg(j.error, false); return; }
+    document.getElementById('lk-url').value = j.support_url || '';
+    document.getElementById('lk-note').textContent = j.support_url ? 'The Support button is on.' : 'No link saved, so the Support button is hidden.';
+}
+async function lkSave() {
+    const btn = document.getElementById('lk-save'); if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+        const r = await ownApi('/api/owner/links', {support_url: document.getElementById('lk-url').value});
+        ownMsg(r.success ? (r.support_url ? 'Support link saved. Reload the page to see the button.' : 'Support button removed.') : (r.error || 'Failed.'), !!r.success);
+        if (r.success) { document.getElementById('lk-url').value = r.support_url || ''; lkLoad(); }
+    } finally { btn.disabled = false; }
+}
 async function rbLoad() {
     const j = await ownApi('/api/owner/brand');
     if (j.error) { ownMsg(j.error, false); return; }
@@ -5360,7 +5562,7 @@ function ownTab(name) {
     if (name === 'servers') ownRenderServers();
     if (name === 'blocked') ownLoadBlocked();
     if (name === 'shop') shopLoad();
-    if (name === 'rebrand') rbLoad();
+    if (name === 'rebrand') { rbLoad(); lkLoad(); }
     if (name === 'rules') rulesLoad();
     if (name === 'antiraid') arLoad();
     if (name === 'updates') upLoad();
