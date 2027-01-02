@@ -4,7 +4,7 @@
 </style>
 
 <header id="site-island" class="island" role="banner">
-<a class="isl-brand" href="/" onclick="navHome(); return false;" aria-label="{{ brand_short }} home"><span class="shell-logo">{{ brand_short }}</span><span class="shell-name">Template Engine</span></a>
+<a class="isl-brand" href="/" onclick="navHome(); return false;" aria-label="{{ brand_short }} home"><span class="shell-logo{% if logo_url %} has-img{% endif %}">{% if logo_url %}<img src="{{ logo_url }}" alt="" width="32" height="32" decoding="async" onerror="var p=this.parentNode;p.classList.remove('has-img');p.textContent={{ brand_short|tojson|forceescape }}">{% else %}{{ brand_short }}{% endif %}</span><span class="shell-name">Template Engine</span></a>
 <div class="isl-right">
 {% if support_url %}<a class="isl-support" id="isl-support" href="{{ support_url }}" target="_blank" rel="noopener"><i class="fa-brands fa-discord" aria-hidden="true"></i><span>Support</span></a>{% endif %}
 <button type="button" id="shell-burger" aria-label="Open menu" aria-expanded="false" aria-controls="shell-nav" onclick="shellMenu()"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>{% if user %}<b class="burger-dot" id="shell-burger-dot" style="display:none;"></b>{% endif %}</button>

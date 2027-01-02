@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import asyncio
 import requests
-from flask import Flask, render_template, request, jsonify, session, redirect, url_for, abort, render_template_string, g, make_response
+from flask import Flask, render_template, request, jsonify, session, redirect, url_for, abort, render_template_string, g, make_response, Response
 from pymongo import MongoClient
 
 # Import ai_brain module
@@ -15,6 +15,7 @@ import ai_brain
 import shop_items
 import brand
 import sitelinks
+import sitelogo
 import wake
 import partners
 import designs
@@ -2783,7 +2784,7 @@ def get_maintenance() -> dict:
 
 @app.before_request
 def maintenance_gate():
-    if request.path.startswith(("/static/", "/login", "/callback", "/logout", "/api/live")):
+    if request.path.startswith(("/static/", "/brand/", "/login", "/callback", "/logout", "/api/live")):
         return None
     m = get_maintenance()
     if not m["on"] or can_bypass_lock() or request.path.startswith(("/api/owner/", "/api/staff/")):
@@ -3450,6 +3451,26 @@ def api_owner_brand_save():
 
 
 # ----- Public numbers for the landing page (cached 10 minutes) and the owner's support link -----
+def _logo_url() -> str:
+    """The address of the site logo, or an empty string when the LOGO variable is not set to a usable link."""
+    link = sitelogo.clean_logo_url(os.environ.get("LOGO"))
+    return f"/brand/logo?v={sitelogo.fingerprint(link)}" if link else ""
+
+
+@app.route("/brand/logo")
+def brand_logo():
+    """The logo picture. The site keeps its own copy, because Discord attachment links run out."""
+    got = sitelogo.get_logo(db_settings, os.environ.get("LOGO"))
+    if not got:
+        return Response("No logo", status=404, headers={"Cache-Control": "public, max-age=60"})
+    data, kind, fp = got
+    tag = f'"{fp}"'
+    headers = {"Cache-Control": "public, max-age=86400", "ETag": tag, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; img-src 'self' data:"}
+    if request.headers.get("If-None-Match") == tag:
+        return Response(status=304, headers=headers)
+    return Response(data, mimetype=kind, headers=headers)
+
+
 @app.route("/api/public/stats")
 def api_public_stats():
     data = sitelinks.public_stats(db_web_users, db_designs)
@@ -3834,6 +3855,7 @@ def index():
         designs=designs.catalog(),
         default_design=get_default_design(),
         brand_short=brand.get()["short"],
+        logo_url=_logo_url(),
         skin=(_equipped(str(user["id"]))["skin"] if user and user.get("id") else ""),
         skin_css=shop_items.skin_css() + "\n" + shop_items.name_color_css(),
         free_mode=get_free_mode(),

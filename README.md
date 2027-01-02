@@ -62,6 +62,7 @@ Set these on the bot's host and on the website's host as shown:
 | Variable | Where | What it is |
 |---|---|---|
 | `WAKE_SECRET` | bot and website | A shared password for the knock. Without it jobs still run, but up to 6 seconds later |
+| `LOGO` | website | Link to the logo picture (a Discord attachment link). The site fetches it once, keeps its own copy and shows it in the top bar and as the tab icon, so the logo keeps working after Discord's link expires. Without it the text mark is shown |
 | `BOT_URL` | website | The bot's public address, for example `https://your-bot.onrender.com` |
 | `RENDER_EXTERNAL_URL` | bot | Render sets it. The bot opens its own `/health` every 10 minutes to stay awake |
 | `OWNER_IDS` | bot and website | Extra owner Discord IDs, separated by commas. The built-in owner is in `cogs/features.py` |

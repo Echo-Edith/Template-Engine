@@ -340,6 +340,8 @@ html[data-design="charcoal"] .island { position: fixed; z-index: 80; top: calc(1
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 14px 34px -14px rgba(0, 0, 0, 0.75); transition: background 0.25s ease, box-shadow 0.25s ease; }
 html[data-design="charcoal"] .island.scrolled { background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.02)), rgba(28, 29, 33, 0.86); }
+html[data-design="charcoal"] .shell-logo.has-img { background: none; box-shadow: none; overflow: hidden; }
+html[data-design="charcoal"] .shell-logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
 html[data-design="charcoal"] .isl-brand { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 4px 8px 4px 0; border-radius: 999px; color: var(--text-title); text-decoration: none; }
 html[data-design="charcoal"] .isl-brand .shell-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-design="charcoal"] .isl-right { display: flex; align-items: center; gap: 8px; flex: none; }
