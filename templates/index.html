@@ -1049,7 +1049,11 @@ body.tos-locked { overflow: hidden; }
 .wn-head p { margin: 4px 0 0; font-size: 0.85rem; color: var(--text-sub); }
 .wn-x { position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--text-sub); cursor: pointer; font-size: 1rem; }
 .wn-x:hover, .wn-x:focus-visible { background: var(--glass-inner-bg); color: var(--text-main); border-color: var(--glass-inner-border); outline: none; }
-.wn-body { padding: 8px 24px 12px; overflow-y: auto; flex: 1 1 auto; overscroll-behavior: contain; }
+.wn-body { padding: 8px 24px 12px; overflow-y: auto; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: var(--glass-inner-border) transparent;
+    --wn-ft: 0px; --wn-fb: 0px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--wn-ft), #000 calc(100% - var(--wn-fb)), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--wn-ft), #000 calc(100% - var(--wn-fb)), transparent 100%); }
+.wn-body::-webkit-scrollbar { width: 8px; } .wn-body::-webkit-scrollbar-thumb { background: var(--glass-inner-border); border-radius: 999px; } .wn-body::-webkit-scrollbar-track { background: transparent; }
 .wn-body:focus-visible { outline: 2px solid var(--accent-purple); outline-offset: -2px; }
 .wn-item { padding: 16px 0; border-bottom: 1px solid var(--glass-inner-border); }
 .wn-item:last-child { border-bottom: 0; }
@@ -3560,9 +3564,16 @@ function wnItem(it, isNew) {
 async function wnOpen(manual) {
     const items = await wnLoad(); if (!items.length) return;
     const body = document.getElementById('wn-body'), seen = wnSeenAt(); body.textContent = '';
-    items.forEach((it, i) => body.appendChild(wnItem(it, it.at > seen && (seen > 0 || i === 0))));
-    WN.prev = document.activeElement; document.getElementById('wn-modal').style.display = 'flex'; body.scrollTop = 0; document.getElementById('wn-ok').focus();
+    body.appendChild(wnItem(items[0], items[0].at > seen));          // only the newest update; older ones are not shown
+    WN.prev = document.activeElement; document.getElementById('wn-modal').style.display = 'flex'; body.scrollTop = 0; wnFade(); document.getElementById('wn-ok').focus();
 }
+function wnFade() {
+    const b = document.getElementById('wn-body'); if (!b) return;
+    b.style.setProperty('--wn-ft', b.scrollTop > 2 ? '26px' : '0px');
+    b.style.setProperty('--wn-fb', b.scrollTop + b.clientHeight < b.scrollHeight - 2 ? '26px' : '0px');
+}
+{ const wnb = document.getElementById('wn-body'); if (wnb) wnb.addEventListener('scroll', wnFade, {passive: true}); }
+window.addEventListener('resize', wnFade);
 function wnClose() { document.getElementById('wn-modal').style.display = 'none'; wnMark(); try { WN.prev && WN.prev.focus && WN.prev.focus(); } catch (e) {} }
 document.addEventListener('keydown', e => {
     const m = document.getElementById('wn-modal'); if (!m || m.style.display !== 'flex') return;
